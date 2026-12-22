@@ -2,6 +2,7 @@
 
 const vscode = require("vscode");
 const finder = require("./finder");
+const hover = require("./hover");
 const livewire = require("./livewire");
 const suggester = require("./suggester");
 const useCase = require("./use-case");
@@ -50,7 +51,7 @@ function makeRangeOnLine(line, start, end) {
     return new vscode.Range(startOfRange, endOfRange);
 }
 
-function provideDefinition(document, position) {
+function findNameAtPosition(document, position) {
     const projectFolder = finder.findProjectFolder(document.uri.fsPath);
 
     if (projectFolder === null) {
@@ -65,6 +66,18 @@ function provideDefinition(document, position) {
     }
 
     const rangeOfName = makeRangeOnLine(position.line, foundName.start, foundName.end);
+
+    return { projectFolder, foundName, rangeOfName };
+}
+
+function provideDefinition(document, position) {
+    const nameAtPosition = findNameAtPosition(document, position);
+
+    if (nameAtPosition === null) {
+        return null;
+    }
+
+    const { projectFolder, foundName, rangeOfName } = nameAtPosition;
     const targets = finder.findTargets(projectFolder, foundName);
 
     return targets.map((target) => {
@@ -77,6 +90,33 @@ function provideDefinition(document, position) {
             targetSelectionRange: rangeOfTarget,
         };
     });
+}
+
+function provideHover(document, position) {
+    const nameAtPosition = findNameAtPosition(document, position);
+
+    if (nameAtPosition === null) {
+        return null;
+    }
+
+    const { projectFolder, foundName, rangeOfName } = nameAtPosition;
+    const places = hover.findPlacesOf(projectFolder, foundName);
+
+    if (places.length === 0) {
+        return null;
+    }
+
+    const text = new vscode.MarkdownString();
+
+    for (const place of places) {
+        text.appendMarkdown(`\`${place.place}\`\n\n`);
+
+        if (place.source !== null) {
+            text.appendCodeblock(place.source, "php");
+        }
+    }
+
+    return new vscode.Hover(text, rangeOfName);
 }
 
 function provideCompletionItems(document, position) {
@@ -184,8 +224,10 @@ async function goToAnotherFileOfTheUseCase() {
 
 function activate(context) {
     const definitionProvider = { provideDefinition };
+    const hoverProvider = { provideHover };
     const completionProvider = { provideCompletionItems };
     const definitions = vscode.languages.registerDefinitionProvider(DOCUMENTS, definitionProvider);
+    const hovers = vscode.languages.registerHoverProvider(DOCUMENTS, hoverProvider);
 
     const completions = vscode.languages.registerCompletionItemProvider(
         DOCUMENTS,
@@ -205,6 +247,7 @@ function activate(context) {
 
     context.subscriptions.push(
         definitions,
+        hovers,
         completions,
         commandThatGoesToClassOrView,
         commandThatGoesToAnotherFileOfTheUseCase,

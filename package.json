@@ -1,7 +1,7 @@
 {
     "name": "laraplugs",
     "displayName": "LaraPlugs",
-    "description": "Opens the views, Livewire components, Blade components, configs, routes and env keys of a Laravel or LaraPlugs project from their names, suggests those names while typing, and goes from a Livewire class to its view and back, and between the files of one use case of a LaraPlugs module.",
+    "description": "Opens the views, Livewire components, Blade components, configs, routes and env keys of a Laravel or LaraPlugs project from their names, tells on hover which file a name opens, suggests those names while typing, and goes from a Livewire class to its view and back and between the files of one use case of a LaraPlugs module.",
     "version": "0.0.1",
     "publisher": "laraplugs",
     "engines": {

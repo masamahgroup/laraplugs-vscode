@@ -6,6 +6,7 @@ const hover = require("./hover");
 const livewire = require("./livewire");
 const suggester = require("./suggester");
 const useCase = require("./use-case");
+const views = require("./views");
 const warnings = require("./warnings");
 
 const DOCUMENTS = [
@@ -21,6 +22,8 @@ const COMMAND_THAT_GOES_TO_CLASS_OR_VIEW = "laraplugs.goToClassOrViewOfLivewireC
 const COMMAND_THAT_GOES_TO_ANOTHER_FILE_OF_THE_USE_CASE = "laraplugs.goToAnotherFileOfTheUseCase";
 
 const COMMAND_THAT_GOES_TO_LOCATIONS = "editor.action.goToLocations";
+
+const COMMAND_THAT_OPENS_A_FILE = "vscode.open";
 
 const MESSAGE_WHEN_THERE_IS_NO_CLASS_OR_VIEW = "This file has no Livewire class or view to go to.";
 
@@ -259,6 +262,43 @@ function makeWarningsOf(document) {
     });
 }
 
+function makeFixThatCreatesAView(viewFile, warning) {
+    const title = `Create ${viewFile.place}`;
+    const uri = vscode.Uri.file(viewFile.filePath);
+    const fix = new vscode.CodeAction(title, vscode.CodeActionKind.QuickFix);
+
+    fix.diagnostics = [warning];
+    fix.edit = new vscode.WorkspaceEdit();
+    fix.edit.createFile(uri, { ignoreIfExists: true });
+    fix.command = { command: COMMAND_THAT_OPENS_A_FILE, title, arguments: [uri] };
+
+    return fix;
+}
+
+function provideCodeActions(document, range, context) {
+    const ourWarnings = context.diagnostics.filter((warning) => warning.source === SOURCE_OF_A_WARNING);
+    const fixes = [];
+
+    for (const warning of ourWarnings) {
+        const nameAtPosition = findNameAtPosition(document, warning.range.start);
+
+        if (nameAtPosition === null) {
+            continue;
+        }
+
+        const { projectFolder, foundName } = nameAtPosition;
+        const viewFiles = views.findViewFilesToMake(projectFolder, foundName);
+
+        for (const viewFile of viewFiles) {
+            const fix = makeFixThatCreatesAView(viewFile, warning);
+
+            fixes.push(fix);
+        }
+    }
+
+    return fixes;
+}
+
 function makeCheckThatWaits(checkDocument) {
     const documentsThatWait = new Set();
     let wait = null;
@@ -328,6 +368,10 @@ function activate(context) {
     const definitions = vscode.languages.registerDefinitionProvider(DOCUMENTS, definitionProvider);
     const hovers = vscode.languages.registerHoverProvider(DOCUMENTS, hoverProvider);
 
+    const fixProvider = { provideCodeActions };
+    const kindsOfFixes = { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] };
+    const fixes = vscode.languages.registerCodeActionsProvider(DOCUMENTS, fixProvider, kindsOfFixes);
+
     const completions = vscode.languages.registerCompletionItemProvider(
         DOCUMENTS,
         completionProvider,
@@ -349,6 +393,7 @@ function activate(context) {
     context.subscriptions.push(
         definitions,
         hovers,
+        fixes,
         completions,
         commandThatGoesToClassOrView,
         commandThatGoesToAnotherFileOfTheUseCase,

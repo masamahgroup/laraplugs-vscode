@@ -7,6 +7,8 @@ const VIEW_FOLDERS_OF_A_SUB_MODULE = ["components", "pages", "notifications", "m
 
 const CLASS_FOLDERS_OF_LIVEWIRE = ["app/Livewire", "app/Http/Livewire"];
 
+const CLASS_FOLDER_OF_BLADE_COMPONENTS = "app/View/Components";
+
 const USUAL_COMPONENT_LOCATIONS_OF_LIVEWIRE = ["views/components", "views/livewire"];
 
 const EMOJI_OF_A_LIVEWIRE_FILE = "⚡";
@@ -176,18 +178,19 @@ function findTargets(projectFolder, foundName) {
 }
 
 function findViewTargets(projectFolder, viewName) {
+    const project = readProject(projectFolder);
     const { namespace, relativePath } = splitName(viewName);
-    const viewFolders = findViewFolders(projectFolder, namespace);
+    const viewFolders = findViewFolders(project, namespace);
     const viewFiles = viewFolders.map((folder) => path.join(folder, `${relativePath}.blade.php`));
 
     return makeTargetOfFirstExistingFile(viewFiles);
 }
 
 function findBladeComponentTargets(projectFolder, componentName) {
+    const project = readProject(projectFolder);
     const { namespace, relativePath } = splitName(componentName);
     const hasNoNamespace = namespace === null;
-    const sharedComponentsFolder = path.join(projectFolder, "resources", "views", "components");
-    const componentFolders = hasNoNamespace ? [sharedComponentsFolder] : findViewFolders(projectFolder, namespace);
+    const componentFolders = findViewFoldersOfBladeComponents(project, namespace);
     const lastName = path.basename(relativePath);
     const viewFiles = [];
 
@@ -198,7 +201,7 @@ function findBladeComponentTargets(projectFolder, componentName) {
     }
 
     const classPath = studlyPath(relativePath);
-    const classFile = path.join(projectFolder, "app", "View", "Components", `${classPath}.php`);
+    const classFile = path.join(projectFolder, CLASS_FOLDER_OF_BLADE_COMPONENTS, `${classPath}.php`);
     const classFiles = hasNoNamespace ? [classFile] : [];
     const classTargets = makeTargetOfFirstExistingFile(classFiles);
     const viewTargets = makeTargetOfFirstExistingFile(viewFiles);
@@ -206,28 +209,36 @@ function findBladeComponentTargets(projectFolder, componentName) {
     return [...classTargets, ...viewTargets];
 }
 
+function findViewFoldersOfBladeComponents(project, namespace) {
+    if (namespace === null) {
+        return [path.join(project.folder, "resources", "views", "components")];
+    }
+
+    return findViewFolders(project, namespace);
+}
+
 function findLivewireComponentTargets(projectFolder, componentName) {
+    const project = readProject(projectFolder);
     const { namespace, relativePath } = splitName(componentName);
-    const classFiles = findClassFilesOfALivewireComponent(projectFolder, namespace, relativePath);
-    const viewFiles = findViewFilesOfALivewireComponent(projectFolder, namespace, relativePath);
+    const classFiles = findClassFilesOfALivewireComponent(project, namespace, relativePath);
+    const viewFiles = findViewFilesOfALivewireComponent(project, namespace, relativePath);
 
     return makeTargetOfFirstExistingFile([...classFiles, ...viewFiles]);
 }
 
-function findClassFilesOfALivewireComponent(projectFolder, namespace, relativePath) {
+function findClassFilesOfALivewireComponent(project, namespace, relativePath) {
     const classPath = studlyPath(relativePath);
-    const classFolders = findClassFoldersOfLivewire(projectFolder, namespace);
+    const classFolders = findClassFoldersOfLivewire(project, namespace);
 
     return classFolders.map((folder) => path.join(folder, `${classPath}.php`));
 }
 
-function findClassFoldersOfLivewire(projectFolder, namespace) {
+function findClassFoldersOfLivewire(project, namespace) {
     if (namespace === null) {
-        return CLASS_FOLDERS_OF_LIVEWIRE.map((folder) => path.join(projectFolder, folder));
+        return CLASS_FOLDERS_OF_LIVEWIRE.map((folder) => path.join(project.folder, folder));
     }
 
-    const subModuleFolders = findSubModuleFolders(projectFolder);
-    const subModuleFolder = subModuleFolders.get(namespace);
+    const subModuleFolder = project.subModuleFolders.get(namespace);
 
     if (subModuleFolder === undefined) {
         return [];
@@ -236,8 +247,8 @@ function findClassFoldersOfLivewire(projectFolder, namespace) {
     return [path.join(subModuleFolder, "Livewire", "Components")];
 }
 
-function findViewFilesOfALivewireComponent(projectFolder, namespace, relativePath) {
-    const folders = findViewFoldersOfLivewire(projectFolder, namespace);
+function findViewFilesOfALivewireComponent(project, namespace, relativePath) {
+    const folders = findViewFoldersOfLivewire(project, namespace);
     const folderInside = path.dirname(relativePath);
     const lastName = path.basename(relativePath);
     const lastNameWithEmoji = `${EMOJI_OF_A_LIVEWIRE_FILE}${lastName}`;
@@ -255,15 +266,12 @@ function findViewFilesOfALivewireComponent(projectFolder, namespace, relativePat
     return viewFiles;
 }
 
-function findViewFoldersOfLivewire(projectFolder, namespace) {
-    const livewireConfig = readLivewireConfig(projectFolder);
-
+function findViewFoldersOfLivewire(project, namespace) {
     if (namespace === null) {
-        return findComponentLocationFolders(projectFolder, livewireConfig);
+        return project.componentLocationFolders;
     }
 
-    const componentNamespaceFolders = findComponentNamespaceFolders(projectFolder, livewireConfig);
-    const componentNamespaceFolder = componentNamespaceFolders.get(namespace);
+    const componentNamespaceFolder = project.componentNamespaceFolders.get(namespace);
 
     if (componentNamespaceFolder === undefined) {
         return [];
@@ -295,15 +303,22 @@ function findConfigTargets(projectFolder, configKey) {
 }
 
 function findConfigFiles(projectFolder, fileName) {
-    const modulesFolder = path.join(projectFolder, "app-modules");
-    const moduleNames = findNamesOfFoldersIn(modulesFolder);
-    const configFiles = [path.join(projectFolder, "config", `${fileName}.php`)];
-
-    for (const moduleName of moduleNames) {
-        configFiles.push(path.join(modulesFolder, moduleName, "Config", `${fileName}.php`));
-    }
+    const configFolders = findFoldersOfTheProjectAndItsModules(projectFolder, "config", "Config");
+    const configFiles = configFolders.map((configFolder) => path.join(configFolder, `${fileName}.php`));
 
     return configFiles.filter((configFile) => fs.existsSync(configFile));
+}
+
+function findFoldersOfTheProjectAndItsModules(projectFolder, nameInTheProject, nameInAModule) {
+    const modulesFolder = path.join(projectFolder, "app-modules");
+    const moduleNames = findNamesOfFoldersIn(modulesFolder);
+    const folders = [path.join(projectFolder, nameInTheProject)];
+
+    for (const moduleName of moduleNames) {
+        folders.push(path.join(modulesFolder, moduleName, nameInAModule));
+    }
+
+    return folders;
 }
 
 function findLineOfKeys(text, keys) {
@@ -364,15 +379,12 @@ function findIndentOf(line) {
     return line.length - line.trimStart().length;
 }
 
-function findViewFolders(projectFolder, namespace) {
-    const viewsFolder = path.join(projectFolder, "resources", "views");
-
+function findViewFolders(project, namespace) {
     if (namespace === null) {
-        return [viewsFolder];
+        return [path.join(project.folder, "resources", "views")];
     }
 
-    const subModuleFolders = findSubModuleFolders(projectFolder);
-    const subModuleFolder = subModuleFolders.get(namespace);
+    const subModuleFolder = project.subModuleFolders.get(namespace);
 
     if (subModuleFolder !== undefined) {
         return VIEW_FOLDERS_OF_A_SUB_MODULE.map((viewFolder) =>
@@ -380,22 +392,37 @@ function findViewFolders(projectFolder, namespace) {
         );
     }
 
+    const folderOfPublishedViews = findFolderOfPublishedViews(project);
+
     if (namespace === "mail") {
         return [
-            path.join(viewsFolder, "vendor", "mail", "html"),
-            path.join(projectFolder, "vendor/laravel/framework/src/Illuminate/Mail/resources/views/html"),
+            path.join(folderOfPublishedViews, "mail", "html"),
+            path.join(project.folder, "vendor/laravel/framework/src/Illuminate/Mail/resources/views/html"),
         ];
     }
 
-    const livewireConfig = readLivewireConfig(projectFolder);
-    const componentNamespaceFolders = findComponentNamespaceFolders(projectFolder, livewireConfig);
-    const componentNamespaceFolder = componentNamespaceFolders.get(namespace);
+    const componentNamespaceFolder = project.componentNamespaceFolders.get(namespace);
 
     if (componentNamespaceFolder !== undefined) {
         return [componentNamespaceFolder];
     }
 
-    return [path.join(viewsFolder, "vendor", namespace)];
+    return [path.join(folderOfPublishedViews, namespace)];
+}
+
+function findFolderOfPublishedViews(project) {
+    return path.join(project.folder, "resources", "views", "vendor");
+}
+
+function readProject(projectFolder) {
+    const livewireConfig = readLivewireConfig(projectFolder);
+
+    return {
+        folder: projectFolder,
+        subModuleFolders: findSubModuleFolders(projectFolder),
+        componentNamespaceFolders: findComponentNamespaceFolders(projectFolder, livewireConfig),
+        componentLocationFolders: findComponentLocationFolders(projectFolder, livewireConfig),
+    };
 }
 
 function findSubModuleFolders(projectFolder) {
@@ -501,4 +528,24 @@ function studlyPath(relativePath) {
     return partsOfTheClass.join("/");
 }
 
-module.exports = { findProjectFolder, findNamesOn, findNameAt, findTargets };
+module.exports = {
+    CALLS_THAT_TAKE_A_NAME,
+    CLASS_FOLDER_OF_BLADE_COMPONENTS,
+    EMOJI_OF_A_LIVEWIRE_FILE,
+    KEY_OF_A_CONFIG_LINE,
+    NAME_OF_THE_ARGUMENT,
+    findClassFoldersOfLivewire,
+    findFolderOfPublishedViews,
+    findFoldersOfTheProjectAndItsModules,
+    findIndentOf,
+    findNameAt,
+    findNamesOfFoldersIn,
+    findNamesOn,
+    findProjectFolder,
+    findTargets,
+    findViewFolders,
+    findViewFoldersOfBladeComponents,
+    findViewFoldersOfLivewire,
+    kebabCase,
+    readProject,
+};

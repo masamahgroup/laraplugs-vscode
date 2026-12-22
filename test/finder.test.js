@@ -7,6 +7,7 @@ const path = require("node:path");
 const { after, before, test } = require("node:test");
 
 const finder = require("../finder");
+const { makeProject } = require("../test-support/make-project");
 
 const USERS_CONFIG = [
     "<?php",
@@ -94,21 +95,6 @@ let plainProjectFolder = "";
 
 function fileOfTheProject(relativePath) {
     return path.join(projectFolder, relativePath);
-}
-
-function makeProject(namePrefix, files) {
-    const temporaryFolder = path.join(os.tmpdir(), namePrefix);
-    const folderOfTheProject = fs.mkdtempSync(temporaryFolder);
-
-    for (const [relativePath, text] of Object.entries(files)) {
-        const filePath = path.join(folderOfTheProject, relativePath);
-        const folder = path.dirname(filePath);
-
-        fs.mkdirSync(folder, { recursive: true });
-        fs.writeFileSync(filePath, text);
-    }
-
-    return folderOfTheProject;
 }
 
 function targetsIn(folderOfTheProject, kind, name) {

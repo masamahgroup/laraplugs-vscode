@@ -1,0 +1,369 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { after, before, test } = require("node:test");
+
+const finder = require("../finder");
+
+const USERS_CONFIG = [
+    "<?php",
+    "",
+    "return [",
+    '    "limits" => [',
+    '        "per_page" => 10,',
+    "    ],",
+    '    "parts" => [',
+    '        "limits" => [',
+    '            "per_page" => 5,',
+    "        ],",
+    '        "card" => ["component" => "own-user::own-user-menu-component"],',
+    "    ],",
+    '    "per_page" => 20,',
+    "];",
+];
+
+const LIVEWIRE_CONFIG = [
+    "<?php",
+    "",
+    "return [",
+    "    'component_namespaces' => [",
+    "        'layouts' => resource_path('views/components/layouts'),",
+    "    ],",
+    "];",
+];
+
+const FILES_OF_THE_PROJECT = {
+    "artisan": "",
+    "config/app.php": '<?php\n\nreturn [\n    "name" => "LaraPlugs",\n];\n',
+    "config/livewire.php": LIVEWIRE_CONFIG.join("\n"),
+    "resources/views/welcome.blade.php": "",
+    "resources/views/components/modal.blade.php": "",
+    "resources/views/components/table/index.blade.php": "",
+    "resources/views/components/layouts/app.blade.php": "",
+    "resources/views/components/layouts/includes/app-sidebar-links.blade.php": "",
+    "resources/views/vendor/mail/html/message.blade.php": "",
+    "app-modules/UsersModule/Config/users-module.php": USERS_CONFIG.join("\n"),
+    "app-modules/UsersModule/Sources/OwnUser/Livewire/Components/OwnUserMenuComponent.php": "",
+    "app-modules/UsersModule/Sources/OwnUser/resources/views/components/own-user-menu-component.blade.php": "",
+    "app-modules/UsersModule/Sources/OwnUser/resources/views/components/includes/menu-links.blade.php": "",
+    "app-modules/UsersModule/Sources/OwnUser/resources/views/notifications/send-code-notification.blade.php": "",
+    "app-modules/UsersModule/Sources/OwnUser/resources/views/components/only-a-view.blade.php": "",
+};
+
+const LIVEWIRE_CONFIG_OF_THE_PLAIN_PROJECT = [
+    "<?php",
+    "",
+    "return [",
+    "    'component_locations' => [",
+    "        resource_path('views/components'),",
+    "        resource_path('views/screens'),",
+    "    ],",
+    "    'component_namespaces' => [",
+    "        'pages' => resource_path('views/pages'),",
+    "    ],",
+    "];",
+];
+
+const FILES_OF_THE_PLAIN_PROJECT = {
+    "artisan": "",
+    "config/app.php": '<?php\n\nreturn [\n    "name" => "Laravel",\n];\n',
+    "config/livewire.php": LIVEWIRE_CONFIG_OF_THE_PLAIN_PROJECT.join("\n"),
+    "app/Livewire/Counter.php": "",
+    "app/Livewire/Posts/CreatePost.php": "",
+    "app/Http/Livewire/OldCounter.php": "",
+    "app/View/Components/Alert.php": "",
+    "app/View/Components/Forms/TextInput.php": "",
+    "resources/views/welcome.blade.php": "",
+    "resources/views/livewire/counter.blade.php": "",
+    "resources/views/components/alert.blade.php": "",
+    "resources/views/components/counter.blade.php": "",
+    "resources/views/components/card/card.blade.php": "",
+    "resources/views/components/⚡single-file.blade.php": "",
+    "resources/views/components/⚡multi-file/multi-file.php": "",
+    "resources/views/components/⚡multi-file/multi-file.blade.php": "",
+    "resources/views/screens/reports/sales-chart.blade.php": "",
+    "resources/views/pages/⚡create-post.blade.php": "",
+    "resources/views/vendor/notifications/email.blade.php": "",
+};
+
+let projectFolder = "";
+let plainProjectFolder = "";
+
+function fileOfTheProject(relativePath) {
+    return path.join(projectFolder, relativePath);
+}
+
+function makeProject(namePrefix, files) {
+    const temporaryFolder = path.join(os.tmpdir(), namePrefix);
+    const folderOfTheProject = fs.mkdtempSync(temporaryFolder);
+
+    for (const [relativePath, text] of Object.entries(files)) {
+        const filePath = path.join(folderOfTheProject, relativePath);
+        const folder = path.dirname(filePath);
+
+        fs.mkdirSync(folder, { recursive: true });
+        fs.writeFileSync(filePath, text);
+    }
+
+    return folderOfTheProject;
+}
+
+function targetsIn(folderOfTheProject, kind, name) {
+    const targets = finder.findTargets(folderOfTheProject, { kind, name });
+
+    return targets.map((target) => {
+        const relativePath = path.relative(folderOfTheProject, target.filePath);
+        const pathWithSlashes = relativePath.split(path.sep).join("/");
+
+        return `${pathWithSlashes}:${target.line}`;
+    });
+}
+
+function targetsOf(kind, name) {
+    return targetsIn(projectFolder, kind, name);
+}
+
+function targetsOfThePlainProject(kind, name) {
+    return targetsIn(plainProjectFolder, kind, name);
+}
+
+function nameUnderTheCursor(lineText, textUnderTheCursor, lineTextBefore = "") {
+    const character = lineText.indexOf(textUnderTheCursor);
+    const foundName = finder.findNameAt(lineText, character, lineTextBefore);
+
+    return foundName === null ? null : `${foundName.kind} ${foundName.name}`;
+}
+
+before(() => {
+    projectFolder = makeProject("laraplugs-vscode-", FILES_OF_THE_PROJECT);
+    plainProjectFolder = makeProject("laraplugs-vscode-plain-", FILES_OF_THE_PLAIN_PROJECT);
+});
+
+after(() => {
+    fs.rmSync(projectFolder, { recursive: true, force: true });
+    fs.rmSync(plainProjectFolder, { recursive: true, force: true });
+});
+
+test("finds the project a file belongs to, however deep the file lies", () => {
+    const deepFile = fileOfTheProject("app-modules/UsersModule/Sources/OwnUser/Livewire/Components/A.php");
+    const foundFolder = finder.findProjectFolder(deepFile);
+
+    assert.equal(foundFolder, projectFolder);
+});
+
+test("finds no project for a file that lies in none", () => {
+    const fileOutside = path.join(os.tmpdir(), "a-file-in-no-project.php");
+    const foundFolder = finder.findProjectFolder(fileOutside);
+
+    assert.equal(foundFolder, null);
+});
+
+test("takes a plain Laravel project, without modules, for a project", () => {
+    const fileInside = path.join(plainProjectFolder, "app", "Livewire", "Posts", "CreatePost.php");
+    const foundFolder = finder.findProjectFolder(fileInside);
+
+    assert.equal(foundFolder, plainProjectFolder);
+});
+
+test("reads the name under the cursor and what it names", () => {
+    const cases = [
+        ['return view("own-user::own-user-menu-component", []);', "own-user::", "view own-user::own-user-menu-component"],
+        ['@include("own-user::includes.menu-links")', "includes", "view own-user::includes.menu-links"],
+        ['$mail->markdown("own-user::send-code-notification", []);', "send-code", "view own-user::send-code-notification"],
+        ['#[Layout("layouts::app")]', "layouts", "view layouts::app"],
+        ['return view("welcome");', "welcome", "view welcome"],
+        ["<livewire:own-user::own-user-menu-component />", "livewire:", "livewire-component own-user::own-user-menu-component"],
+        ["@livewire('own-user::own-user-menu-component')", "own-user", "livewire-component own-user::own-user-menu-component"],
+        ['"component" => "own-user::own-user-menu-component",', "own-user", "livewire-component own-user::own-user-menu-component"],
+        ['<x-modal name="a">', "x-modal", "blade-component modal"],
+        ["</x-modal>", "modal", "blade-component modal"],
+        ['<x-layouts::app title="a">', "layouts", "blade-component layouts::app"],
+        ["<x-mail::message>", "mail", "blade-component mail::message"],
+        ['$name = config("app.name");', "app.name", "config app.name"],
+        ['config()->integer("users-module.limits.per_page")', "users-module", "config users-module.limits.per_page"],
+        ['Config::array("users-module.parts")', "parts", "config users-module.parts"],
+        ['$response->assertSee("own-user::own-user-menu-component");', "own-user", "view-or-livewire-component own-user::own-user-menu-component"],
+        ["<livewire:counter />", "counter", "livewire-component counter"],
+        ['<livewire:posts.create-post :post="$post" />', "posts", "livewire-component posts.create-post"],
+        ["<livewire:posts.createPost />", "posts", "livewire-component posts.createPost"],
+        ["@livewire('counter')", "counter", "livewire-component counter"],
+        ["Livewire::test('posts.create-post')", "posts", "livewire-component posts.create-post"],
+        ["$dispatchTo('counter', 'saved')", "counter", "livewire-component counter"],
+        ['$this->dispatch("saved")->to("pages::create-post");', "pages", "livewire-component pages::create-post"],
+    ];
+
+    for (const [lineText, textUnderTheCursor, expected] of cases) {
+        const found = nameUnderTheCursor(lineText, textUnderTheCursor);
+
+        assert.equal(found, expected, lineText);
+    }
+});
+
+test("reads nothing where the cursor is on no name", () => {
+    const cases = [
+        ['return view("own-user::own-user-menu-component", []);', "return"],
+        ["<x-slot:icon>", "x-slot"],
+        ["<x-dynamic-component :component=\"$name\" />", "x-dynamic"],
+        ['$text = "a plain text";', "plain"],
+        ["<livewire:styles />", "styles"],
+        ["<livewire:scripts />", "scripts"],
+        ['return redirect()->to("home");', "home"],
+    ];
+
+    for (const [lineText, textUnderTheCursor] of cases) {
+        const found = nameUnderTheCursor(lineText, textUnderTheCursor);
+
+        assert.equal(found, null, lineText);
+    }
+});
+
+test("reads a name on a line of its own by the call left open on the line above", () => {
+    const cases = [
+        ["'own-user::own-user-menu-component',", '        action="$dispatchTo(', "livewire-component own-user::own-user-menu-component"],
+        ["'own-user::own-user-menu-component',", "        return view(", "view own-user::own-user-menu-component"],
+        ["'own-user::own-user-menu-component',", "        $names = [", "view-or-livewire-component own-user::own-user-menu-component"],
+        ['"welcome",', "        return view(", "view welcome"],
+        ["'counter',", "        @livewire(", "livewire-component counter"],
+        ['"app.name",', "        $name = config(", "config app.name"],
+        ['"welcome",', "        $names = [", null],
+        ['"home",', "        return redirect()->to(", null],
+    ];
+
+    for (const [name, lineTextBefore, expected] of cases) {
+        const lineText = `            ${name}`;
+        const textUnderTheCursor = name.slice(1, 5);
+        const found = nameUnderTheCursor(lineText, textUnderTheCursor, lineTextBefore);
+
+        assert.equal(found, expected, `${lineTextBefore} ${name}`);
+    }
+});
+
+test("opens the view of a sub-module from whichever of its view folders holds it", () => {
+    const views = "app-modules/UsersModule/Sources/OwnUser/resources/views";
+
+    assert.deepEqual(targetsOf("view", "own-user::own-user-menu-component"), [
+        `${views}/components/own-user-menu-component.blade.php:0`,
+    ]);
+    assert.deepEqual(targetsOf("view", "own-user::includes.menu-links"), [
+        `${views}/components/includes/menu-links.blade.php:0`,
+    ]);
+    assert.deepEqual(targetsOf("view", "own-user::send-code-notification"), [
+        `${views}/notifications/send-code-notification.blade.php:0`,
+    ]);
+});
+
+test("opens a view of the layouts and a view without a namespace", () => {
+    assert.deepEqual(targetsOf("view", "layouts::includes.app-sidebar-links"), [
+        "resources/views/components/layouts/includes/app-sidebar-links.blade.php:0",
+    ]);
+    assert.deepEqual(targetsOf("view", "welcome"), ["resources/views/welcome.blade.php:0"]);
+});
+
+test("opens the class of a Livewire component", () => {
+    assert.deepEqual(targetsOf("livewire-component", "own-user::own-user-menu-component"), [
+        "app-modules/UsersModule/Sources/OwnUser/Livewire/Components/OwnUserMenuComponent.php:0",
+    ]);
+});
+
+test("offers the view and the class when a name could be either, and only the one that is there", () => {
+    const views = "app-modules/UsersModule/Sources/OwnUser/resources/views";
+
+    assert.deepEqual(targetsOf("view-or-livewire-component", "own-user::own-user-menu-component"), [
+        `${views}/components/own-user-menu-component.blade.php:0`,
+        "app-modules/UsersModule/Sources/OwnUser/Livewire/Components/OwnUserMenuComponent.php:0",
+    ]);
+    assert.deepEqual(targetsOf("view-or-livewire-component", "own-user::only-a-view"), [
+        `${views}/components/only-a-view.blade.php:0`,
+    ]);
+});
+
+test("opens a Blade component: shared, kept as an index file, of the layouts and of the emails", () => {
+    assert.deepEqual(targetsOf("blade-component", "modal"), ["resources/views/components/modal.blade.php:0"]);
+    assert.deepEqual(targetsOf("blade-component", "table"), ["resources/views/components/table/index.blade.php:0"]);
+    assert.deepEqual(targetsOf("blade-component", "layouts::app"), [
+        "resources/views/components/layouts/app.blade.php:0",
+    ]);
+    assert.deepEqual(targetsOf("blade-component", "mail::message"), [
+        "resources/views/vendor/mail/html/message.blade.php:0",
+    ]);
+});
+
+test("opens the config of a module on the line of the key, and stays on the last key it finds", () => {
+    const config = "app-modules/UsersModule/Config/users-module.php";
+
+    assert.deepEqual(targetsOf("config", "users-module"), [`${config}:0`]);
+    assert.deepEqual(targetsOf("config", "users-module.limits.per_page"), [`${config}:4`]);
+    assert.deepEqual(targetsOf("config", "users-module.parts.limits.per_page"), [`${config}:8`]);
+    assert.deepEqual(targetsOf("config", "users-module.per_page"), [`${config}:12`]);
+    assert.deepEqual(targetsOf("config", "users-module.parts.card.component"), [`${config}:10`]);
+    assert.deepEqual(targetsOf("config", "users-module.parts.nothing"), [`${config}:6`]);
+    assert.deepEqual(targetsOf("config", "users-module.limits.card"), [`${config}:3`]);
+});
+
+test("opens a config of the project itself", () => {
+    assert.deepEqual(targetsOf("config", "app.name"), ["config/app.php:3"]);
+});
+
+test("opens nothing for a name that no file stands behind", () => {
+    const cases = [
+        ["view", "own-user::no-such-view"],
+        ["view", "no-such-namespace::a-view"],
+        ["livewire-component", "own-user::no-such-component"],
+        ["livewire-component", "no-such-namespace::a-component"],
+        ["livewire-component", "no-such-component"],
+        ["blade-component", "no-such-component"],
+        ["config", "no-such-file.key"],
+    ];
+
+    for (const [kind, name] of cases) {
+        assert.deepEqual(targetsOf(kind, name), [], name);
+    }
+});
+
+test("opens a Livewire component of a plain project: its class, or its file when it has no class", () => {
+    const cases = [
+        ["counter", "app/Livewire/Counter.php:0"],
+        ["posts.create-post", "app/Livewire/Posts/CreatePost.php:0"],
+        ["posts.createPost", "app/Livewire/Posts/CreatePost.php:0"],
+        ["old-counter", "app/Http/Livewire/OldCounter.php:0"],
+        ["single-file", "resources/views/components/⚡single-file.blade.php:0"],
+        ["multi-file", "resources/views/components/⚡multi-file/multi-file.php:0"],
+        ["reports.sales-chart", "resources/views/screens/reports/sales-chart.blade.php:0"],
+        ["pages::create-post", "resources/views/pages/⚡create-post.blade.php:0"],
+    ];
+
+    for (const [name, expected] of cases) {
+        assert.deepEqual(targetsOfThePlainProject("livewire-component", name), [expected], name);
+    }
+});
+
+test("looks for a Livewire component in the usual folders when the project names none", () => {
+    assert.deepEqual(targetsOf("livewire-component", "modal"), ["resources/views/components/modal.blade.php:0"]);
+});
+
+test("opens a Blade component of a plain project: its class, its view, or both", () => {
+    assert.deepEqual(targetsOfThePlainProject("blade-component", "alert"), [
+        "app/View/Components/Alert.php:0",
+        "resources/views/components/alert.blade.php:0",
+    ]);
+    assert.deepEqual(targetsOfThePlainProject("blade-component", "forms.text-input"), [
+        "app/View/Components/Forms/TextInput.php:0",
+    ]);
+    assert.deepEqual(targetsOfThePlainProject("blade-component", "card"), [
+        "resources/views/components/card/card.blade.php:0",
+    ]);
+});
+
+test("opens a view, a published view of a package and a config of a plain project", () => {
+    assert.deepEqual(targetsOfThePlainProject("view", "welcome"), ["resources/views/welcome.blade.php:0"]);
+    assert.deepEqual(targetsOfThePlainProject("view", "livewire.counter"), [
+        "resources/views/livewire/counter.blade.php:0",
+    ]);
+    assert.deepEqual(targetsOfThePlainProject("view", "notifications::email"), [
+        "resources/views/vendor/notifications/email.blade.php:0",
+    ]);
+    assert.deepEqual(targetsOfThePlainProject("config", "app.name"), ["config/app.php:3"]);
+});

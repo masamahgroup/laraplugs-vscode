@@ -1,0 +1,21 @@
+{
+    "name": "laraplugs",
+    "displayName": "LaraPlugs",
+    "description": "Opens the views, Livewire components, Blade components and configs of a Laravel or LaraPlugs project from their names.",
+    "version": "0.0.1",
+    "publisher": "laraplugs",
+    "engines": {
+        "vscode": "^1.90.0"
+    },
+    "categories": [
+        "Other"
+    ],
+    "main": "./extension.js",
+    "activationEvents": [
+        "onLanguage:php",
+        "onLanguage:blade"
+    ],
+    "scripts": {
+        "test": "node --test"
+    }
+}

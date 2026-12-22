@@ -3,6 +3,8 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
+const routes = require("./routes");
+
 const VIEW_FOLDERS_OF_A_SUB_MODULE = ["components", "pages", "notifications", "mails"];
 
 const CLASS_FOLDERS_OF_LIVEWIRE = ["app/Livewire", "app/Http/Livewire"];
@@ -20,6 +22,15 @@ const NAME_WITH_A_NAMESPACE = String.raw`[a-z0-9-]+::[a-z0-9._-]+`;
 const NAME_WITH_OR_WITHOUT_A_NAMESPACE = String.raw`(?:[a-z0-9-]+::)?[a-z0-9._-]+`;
 
 const NAME_OF_A_LIVEWIRE_COMPONENT = String.raw`(?:[a-z0-9-]+::)?[A-Za-z0-9._-]+`;
+
+const CALLS_OF_ROUTE_THAT_TAKE_NO_NAME = String.raw`\$request->|request\(\)->|\$this->|Notification::`;
+
+const CALLS_THAT_TAKE_A_ROUTE_NAME = [
+    String.raw`(?<!${CALLS_OF_ROUTE_THAT_TAKE_NO_NAME})\broute`,
+    String.raw`\b(?:to_route|routeIs|redirectRoute)`,
+    String.raw`\bRoute::(?:has|is)`,
+    String.raw`[sS]ignedRoute`,
+];
 
 const CALLS_THAT_TAKE_A_NAME = [
     {
@@ -41,6 +52,11 @@ const CALLS_THAT_TAKE_A_NAME = [
         kind: "view",
         call: String.raw`(?:\bview|\bmarkdown|@include(?:If)?|@extends|#\[Layout|View::(?:make|exists))\(`,
         name: NAME_WITH_OR_WITHOUT_A_NAMESPACE,
+    },
+    {
+        kind: "route",
+        call: String.raw`(?:${CALLS_THAT_TAKE_A_ROUTE_NAME.join("|")})\(`,
+        name: String.raw`[A-Za-z0-9_.-]+`,
     },
 ];
 
@@ -88,6 +104,8 @@ const COMPONENT_NAMESPACE_OF_LIVEWIRE =
     /["'](?<name>[a-z0-9-]+)["']\s*=>\s*resource_path\(\s*["'](?<folder>[^"']+)["']\s*\)/g;
 
 const COMPONENT_LOCATION_OF_LIVEWIRE = /^\s*resource_path\(\s*["'](?<folder>[^"']+)["']\s*\)\s*,?\s*$/gm;
+
+const answersBySourceFile = new Map();
 
 function findProjectFolder(filePath) {
     let folder = path.dirname(filePath);
@@ -170,6 +188,7 @@ function findTargets(projectFolder, foundName) {
         "view-or-livewire-component": findViewOrLivewireComponentTargets,
         "blade-component": findBladeComponentTargets,
         "config": findConfigTargets,
+        "route": findRouteTargets,
     };
 
     const findTargetsOfTheKind = findersByKind[foundName.kind];
@@ -379,6 +398,38 @@ function findIndentOf(line) {
     return line.length - line.trimStart().length;
 }
 
+function findRouteTargets(projectFolder, routeName) {
+    const routeFiles = findRouteFiles(projectFolder);
+    const targets = [];
+
+    for (const routeFile of routeFiles) {
+        const routesOfTheFile = askTheSourceOf(routeFile, routes.findRoutesIn);
+        const routesWithTheName = routesOfTheFile.filter((route) => route.name === routeName);
+
+        for (const route of routesWithTheName) {
+            targets.push({ filePath: routeFile, line: route.line });
+        }
+    }
+
+    return targets;
+}
+
+function findRouteFiles(projectFolder) {
+    const routeFolders = findFoldersOfTheProjectAndItsModules(projectFolder, "routes", "Routes");
+    const routeFiles = [];
+
+    for (const routeFolder of routeFolders) {
+        const files = findFilesIn(routeFolder);
+        const phpFiles = files.filter((file) => file.endsWith(".php"));
+
+        for (const phpFile of phpFiles) {
+            routeFiles.push(path.join(routeFolder, phpFile));
+        }
+    }
+
+    return routeFiles;
+}
+
 function findViewFolders(project, namespace) {
     if (namespace === null) {
         return [path.join(project.folder, "resources", "views")];
@@ -488,6 +539,55 @@ function findNamesOfFoldersIn(folder) {
     return folders.map((entry) => entry.name);
 }
 
+function findFilesIn(folder) {
+    if (!fs.existsSync(folder)) {
+        return [];
+    }
+
+    return findFilesInside(folder, "");
+}
+
+function findFilesInside(folder, folderInside) {
+    const folderToRead = path.join(folder, folderInside);
+    const entries = fs.readdirSync(folderToRead, { withFileTypes: true });
+    const files = [];
+
+    for (const entry of entries) {
+        const relativePath = path.posix.join(folderInside, entry.name);
+
+        if (entry.isDirectory()) {
+            const filesOfTheFolder = findFilesInside(folder, relativePath);
+
+            files.push(...filesOfTheFolder);
+
+            continue;
+        }
+
+        files.push(relativePath);
+    }
+
+    return files;
+}
+
+function askTheSourceOf(filePath, question) {
+    const stateOfTheFile = fs.statSync(filePath);
+    const changedAt = stateOfTheFile.mtimeMs;
+    const size = stateOfTheFile.size;
+    const keptAnswer = answersBySourceFile.get(filePath);
+    const fileIsUnchanged = keptAnswer?.changedAt === changedAt && keptAnswer?.size === size;
+
+    if (fileIsUnchanged) {
+        return keptAnswer.answer;
+    }
+
+    const source = fs.readFileSync(filePath, "utf8");
+    const answer = question(source);
+
+    answersBySourceFile.set(filePath, { changedAt, size, answer });
+
+    return answer;
+}
+
 function splitName(name) {
     const parts = name.split("::");
     const hasNamespace = parts.length === 2;
@@ -534,7 +634,9 @@ module.exports = {
     EMOJI_OF_A_LIVEWIRE_FILE,
     KEY_OF_A_CONFIG_LINE,
     NAME_OF_THE_ARGUMENT,
+    askTheSourceOf,
     findClassFoldersOfLivewire,
+    findFilesIn,
     findFolderOfPublishedViews,
     findFoldersOfTheProjectAndItsModules,
     findIndentOf,
@@ -542,6 +644,7 @@ module.exports = {
     findNamesOfFoldersIn,
     findNamesOn,
     findProjectFolder,
+    findRouteFiles,
     findTargets,
     findViewFolders,
     findViewFoldersOfBladeComponents,

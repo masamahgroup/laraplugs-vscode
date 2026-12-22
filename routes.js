@@ -26,10 +26,10 @@ const NAMES_OF_ITS_OWN = /->names?\(/;
 
 const TEXT_IN_QUOTES = /["'](?<text>[^"']*)["']/g;
 
-function findRouteNamesIn(text) {
+function findRoutesIn(text) {
     const firstBlock = makeBlock("");
     const openBlocks = [firstBlock];
-    const routeNames = [];
+    const foundRoutes = [];
     const matches = text.matchAll(PARTS_OF_A_ROUTE_FILE);
 
     for (const match of matches) {
@@ -39,6 +39,7 @@ function findRouteNamesIn(text) {
 
         if (nameOfTheStatement !== undefined) {
             block.names.push(nameOfTheStatement);
+            block.startOfTheName = match.index;
         }
 
         if (parts.resource !== undefined) {
@@ -61,18 +62,18 @@ function findRouteNamesIn(text) {
         }
 
         if (parts.endOfAStatement !== undefined) {
-            const namesOfTheStatement = findNamesOfTheStatement(block, text, match.index);
+            const routesOfTheStatement = findRoutesOfTheStatement(block, text, match.index);
 
-            routeNames.push(...namesOfTheStatement);
+            foundRoutes.push(...routesOfTheStatement);
             startANewStatement(block);
         }
     }
 
-    return routeNames;
+    return foundRoutes;
 }
 
 function makeBlock(prefix) {
-    return { prefix, names: [], isAGroup: false, resource: null };
+    return { prefix, names: [], startOfTheName: 0, isAGroup: false, resource: null };
 }
 
 function startANewStatement(block) {
@@ -81,22 +82,34 @@ function startANewStatement(block) {
     block.resource = null;
 }
 
-function findNamesOfTheStatement(block, text, endOfTheStatement) {
+function findRoutesOfTheStatement(block, text, endOfTheStatement) {
     if (block.isAGroup) {
         return [];
     }
 
     if (block.resource !== null) {
         const textOfTheResource = text.slice(block.resource.start, endOfTheStatement);
+        const namesOfTheResource = findNamesOfAResource(block, textOfTheResource);
+        const lineOfTheResource = findLineAt(text, block.resource.start);
 
-        return findNamesOfAResource(block, textOfTheResource);
+        return namesOfTheResource.map((name) => ({ name, line: lineOfTheResource }));
     }
 
     if (block.names.length === 0) {
         return [];
     }
 
-    return [block.prefix + block.names.join("")];
+    const name = block.prefix + block.names.join("");
+    const line = findLineAt(text, block.startOfTheName);
+
+    return [{ name, line }];
+}
+
+function findLineAt(text, position) {
+    const textBefore = text.slice(0, position);
+    const lineBreaksBefore = textBefore.match(/\n/g) ?? [];
+
+    return lineBreaksBefore.length;
 }
 
 function findNamesOfAResource(block, textOfTheResource) {
@@ -127,4 +140,4 @@ function keepActions(actions, listOfActions) {
     return actions.filter((action) => listedActions.includes(action) === listNamesTheKeptOnes);
 }
 
-module.exports = { findRouteNamesIn };
+module.exports = { findRoutesIn };

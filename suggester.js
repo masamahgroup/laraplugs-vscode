@@ -16,21 +16,8 @@ const CHARACTERS_OF_A_NAME = String.raw`[\w.:-]*`;
 
 const REST_OF_A_NAME = new RegExp(`^${CHARACTERS_OF_A_NAME}`);
 
-const CALLS_OF_ROUTE_THAT_TAKE_NO_NAME = String.raw`\$request->|request\(\)->|\$this->|Notification::`;
-
-const CALLS_THAT_TAKE_A_ROUTE_NAME = [
-    String.raw`(?<!${CALLS_OF_ROUTE_THAT_TAKE_NO_NAME})\broute`,
-    String.raw`\b(?:to_route|routeIs|redirectRoute)`,
-    String.raw`\bRoute::(?:has|is)`,
-    String.raw`[sS]ignedRoute`,
-];
-
 const CALLS_THAT_TAKE_A_NAME = [
     ...finder.CALLS_THAT_TAKE_A_NAME,
-    {
-        kind: "route",
-        call: String.raw`(?:${CALLS_THAT_TAKE_A_ROUTE_NAME.join("|")})\(`,
-    },
     {
         kind: "env",
         call: String.raw`(?:\benv|\bEnv::get)\(`,
@@ -87,8 +74,6 @@ const FILE_OF_A_SINGLE_FILE_COMPONENT = new RegExp(
 const LINE_LEFT_OPEN = /[[(]\s*$/;
 
 const KEY_OF_AN_ENV_LINE = /^\s*(?:#\s*)?(?:export\s+)?(?<key>[A-Za-z_][A-Za-z0-9_]*)=/gm;
-
-const answersBySourceFile = new Map();
 
 function findPlaceAt(lineText, character, lineTextBefore = "") {
     const textBeforeTheCursor = lineText.slice(0, character);
@@ -193,7 +178,7 @@ function findNamespacesOfViews(project) {
 }
 
 function findViewsIn(project, namespace, viewFolder) {
-    const files = findFilesIn(viewFolder);
+    const files = finder.findFilesIn(viewFolder);
     const viewFiles = files.filter((file) => checkIfFileIsAView(file, namespace));
 
     return viewFiles.map((viewFile) => {
@@ -238,7 +223,7 @@ function findBladeComponentSuggestions(projectFolder) {
 
 function findClassesOfBladeComponents(project) {
     const classFolder = path.join(project.folder, finder.CLASS_FOLDER_OF_BLADE_COMPONENTS);
-    const files = findFilesIn(classFolder);
+    const files = finder.findFilesIn(classFolder);
     const classFiles = files.filter((file) => file.endsWith(PHP_ENDING));
 
     return classFiles.map((classFile) => {
@@ -250,7 +235,7 @@ function findClassesOfBladeComponents(project) {
 }
 
 function findViewsOfBladeComponentsIn(project, namespace, viewFolder) {
-    const files = findFilesIn(viewFolder);
+    const files = finder.findFilesIn(viewFolder);
     const viewFiles = files.filter(checkIfFileIsABladeFileWithoutTheEmoji);
 
     return viewFiles.map((viewFile) => {
@@ -302,13 +287,13 @@ function findLivewireComponentSuggestions(projectFolder) {
 }
 
 function findClassesOfLivewireComponentsIn(project, namespace, classFolder) {
-    const files = findFilesIn(classFolder);
+    const files = finder.findFilesIn(classFolder);
     const classFiles = files.filter((file) => file.endsWith(PHP_ENDING));
     const suggestions = [];
 
     for (const classFile of classFiles) {
         const filePath = path.join(classFolder, classFile);
-        const isALivewireComponent = askTheSourceOf(filePath, checkIfSourceIsALivewireComponent);
+        const isALivewireComponent = finder.askTheSourceOf(filePath, checkIfSourceIsALivewireComponent);
 
         if (!isALivewireComponent) {
             continue;
@@ -336,7 +321,7 @@ function checkIfSourceIsALivewireComponent(source) {
 }
 
 function findFilesOfLivewireComponentsIn(project, namespace, viewFolder) {
-    const files = findFilesIn(viewFolder);
+    const files = finder.findFilesIn(viewFolder);
     const namesOfTheFiles = new Set(files);
     const suggestions = [];
 
@@ -378,7 +363,7 @@ function findPathOfALivewireComponent(viewFolder, file, namesOfTheFiles) {
     }
 
     const filePath = path.join(viewFolder, file);
-    const isASingleFileComponent = askTheSourceOf(filePath, checkIfSourceIsASingleFileComponent);
+    const isASingleFileComponent = finder.askTheSourceOf(filePath, checkIfSourceIsASingleFileComponent);
 
     return isASingleFileComponent ? file.slice(0, -BLADE_ENDING.length) : null;
 }
@@ -403,7 +388,7 @@ function findConfigSuggestions(projectFolder) {
 
         for (const fileName of fileNames) {
             const filePath = path.join(configFolder, `${fileName}${PHP_ENDING}`);
-            const keys = askTheSourceOf(filePath, findKeysOfConfig);
+            const keys = finder.askTheSourceOf(filePath, findKeysOfConfig);
             const keysWithTheFileName = keys.map((key) => `${fileName}.${key}`);
             const namesOfTheFile = [fileName, ...keysWithTheFileName];
 
@@ -458,22 +443,16 @@ function closeBlocksUpTo(openBlocks, indentOfLine) {
 }
 
 function findRouteSuggestions(projectFolder) {
-    const routeFolders = finder.findFoldersOfTheProjectAndItsModules(projectFolder, "routes", "Routes");
+    const routeFiles = finder.findRouteFiles(projectFolder);
     const suggestions = [];
 
-    for (const routeFolder of routeFolders) {
-        const files = findFilesIn(routeFolder);
-        const routeFiles = files.filter((file) => file.endsWith(PHP_ENDING));
+    for (const routeFile of routeFiles) {
+        const routesOfTheFile = finder.askTheSourceOf(routeFile, routes.findRoutesIn);
 
-        for (const routeFile of routeFiles) {
-            const filePath = path.join(routeFolder, routeFile);
-            const routeNames = askTheSourceOf(filePath, routes.findRouteNamesIn);
+        for (const route of routesOfTheFile) {
+            const suggestion = makeSuggestion(projectFolder, "route", null, route.name, routeFile);
 
-            for (const routeName of routeNames) {
-                const suggestion = makeSuggestion(projectFolder, "route", null, routeName, filePath);
-
-                suggestions.push(suggestion);
-            }
+            suggestions.push(suggestion);
         }
     }
 
@@ -501,25 +480,6 @@ function findEnvSuggestions(projectFolder) {
     }
 
     return suggestions;
-}
-
-function askTheSourceOf(filePath, question) {
-    const stateOfTheFile = fs.statSync(filePath);
-    const changedAt = stateOfTheFile.mtimeMs;
-    const size = stateOfTheFile.size;
-    const keptAnswer = answersBySourceFile.get(filePath);
-    const fileIsUnchanged = keptAnswer?.changedAt === changedAt && keptAnswer?.size === size;
-
-    if (fileIsUnchanged) {
-        return keptAnswer.answer;
-    }
-
-    const source = fs.readFileSync(filePath, "utf8");
-    const answer = question(source);
-
-    answersBySourceFile.set(filePath, { changedAt, size, answer });
-
-    return answer;
 }
 
 function makeSuggestion(projectFolder, kind, namespace, nameInTheNamespace, filePath) {
@@ -553,36 +513,6 @@ function findNamesOfFilesDirectlyIn(folder, ending) {
     const namesOfFiles = namesOfEntries.filter((name) => name.endsWith(ending));
 
     return namesOfFiles.map((name) => name.slice(0, -ending.length));
-}
-
-function findFilesIn(folder) {
-    if (!fs.existsSync(folder)) {
-        return [];
-    }
-
-    return findFilesInside(folder, "");
-}
-
-function findFilesInside(folder, folderInside) {
-    const folderToRead = path.join(folder, folderInside);
-    const entries = fs.readdirSync(folderToRead, { withFileTypes: true });
-    const files = [];
-
-    for (const entry of entries) {
-        const relativePath = path.posix.join(folderInside, entry.name);
-
-        if (entry.isDirectory()) {
-            const filesOfTheFolder = findFilesInside(folder, relativePath);
-
-            files.push(...filesOfTheFolder);
-
-            continue;
-        }
-
-        files.push(relativePath);
-    }
-
-    return files;
 }
 
 module.exports = { findPlaceAt, findSuggestions };

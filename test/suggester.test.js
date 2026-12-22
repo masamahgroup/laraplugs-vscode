@@ -485,7 +485,7 @@ test("suggests nothing for a project that has none of the folders", () => {
 });
 
 test("suggests only names that open a file", () => {
-    const kinds = ["view", "livewire-component", "blade-component", "config", "view-or-livewire-component"];
+    const kinds = ["view", "livewire-component", "blade-component", "config", "route", "view-or-livewire-component"];
 
     for (const kind of kinds) {
         const namesOfTheProject = namesThatOpenNothing(projectFolder, kind);

@@ -7,8 +7,16 @@ const routes = require("../routes");
 
 function routeNamesOf(lines) {
     const text = lines.join("\n");
+    const foundRoutes = routes.findRoutesIn(text);
 
-    return routes.findRouteNamesIn(text);
+    return foundRoutes.map((route) => route.name);
+}
+
+function routesWithTheirLinesOf(lines) {
+    const text = lines.join("\n");
+    const foundRoutes = routes.findRoutesIn(text);
+
+    return foundRoutes.map((route) => `${route.name}:${route.line}`);
 }
 
 test("reads the name of a route, also when the name stands on a line of its own", () => {
@@ -104,6 +112,14 @@ test("puts the name of a group in front of the names of the routes inside it", (
     assert.deepEqual(routeNames, ["admin.users", "admin.reports.sales", "admin.roles", "shop.cart", "outside"]);
 });
 
+test("joins the parts of a name that one route is given in two steps", () => {
+    const routeNames = routeNamesOf([
+        'Route::name("admin.")->get("/users", UsersController::class)->name("users");',
+    ]);
+
+    assert.deepEqual(routeNames, ["admin.users"]);
+});
+
 test("gives a resource the names of its actions", () => {
     const routeNames = routeNamesOf([
         'Route::resource("posts", PostController::class);',
@@ -154,4 +170,36 @@ test("gives no names for a resource that names its routes itself", () => {
     ]);
 
     assert.deepEqual(routeNames, []);
+});
+
+test("tells the line a route gets its name on, and for a resource the line of the resource", () => {
+    const foundRoutes = routesWithTheirLinesOf([
+        "<?php",
+        "",
+        'Route::get("/users/{user}", ShowUserController::class)->name("users.show");',
+        "",
+        'Route::get("/read-trashed-country/{id}", ReadTrashedCountryController::class)->name(',
+        '    "read.trashed.country",',
+        ");",
+        "",
+        'Route::delete("/force-delete-country/{country}", ForceDeleteCountryController::class)',
+        "    ->withTrashed()",
+        '    ->name("force.delete.country");',
+        "",
+        'Route::name("admin.")->group(function () {',
+        '    Route::get("/users", UsersController::class)->name("users");',
+        "",
+        '    Route::resource("photos", PhotoController::class)',
+        '        ->only(["index", "show"]);',
+        "});",
+    ]);
+
+    assert.deepEqual(foundRoutes, [
+        "users.show:2",
+        "read.trashed.country:4",
+        "force.delete.country:10",
+        "admin.users:13",
+        "admin.photos.index:15",
+        "admin.photos.show:15",
+    ]);
 });

@@ -36,10 +36,29 @@ const LIVEWIRE_CONFIG = [
     "];",
 ];
 
+const WEB_ROUTES = [
+    "<?php",
+    "",
+    'Route::get("/", HomeController::class)->name("home");',
+];
+
+const USERS_ROUTES = [
+    "<?php",
+    "",
+    'Route::prefix("api/users-module")->group(function (): void {',
+    '    Route::get("/show-users", ShowUsersController::class)->name("show.users");',
+    "",
+    '    Route::delete("/force-delete-user/{user}", ForceDeleteUserController::class)',
+    "        ->withTrashed()",
+    '        ->name("force.delete.user");',
+    "});",
+];
+
 const FILES_OF_THE_PROJECT = {
     "artisan": "",
     "config/app.php": '<?php\n\nreturn [\n    "name" => "LaraPlugs",\n];\n',
     "config/livewire.php": LIVEWIRE_CONFIG.join("\n"),
+    "routes/web.php": WEB_ROUTES.join("\n"),
     "resources/views/welcome.blade.php": "",
     "resources/views/components/modal.blade.php": "",
     "resources/views/components/table/index.blade.php": "",
@@ -47,6 +66,7 @@ const FILES_OF_THE_PROJECT = {
     "resources/views/components/layouts/includes/app-sidebar-links.blade.php": "",
     "resources/views/vendor/mail/html/message.blade.php": "",
     "app-modules/UsersModule/Config/users-module.php": USERS_CONFIG.join("\n"),
+    "app-modules/UsersModule/Routes/api.php": USERS_ROUTES.join("\n"),
     "app-modules/UsersModule/Sources/OwnUser/Livewire/Components/OwnUserMenuComponent.php": "",
     "app-modules/UsersModule/Sources/OwnUser/resources/views/components/own-user-menu-component.blade.php": "",
     "app-modules/UsersModule/Sources/OwnUser/resources/views/components/includes/menu-links.blade.php": "",
@@ -68,10 +88,24 @@ const LIVEWIRE_CONFIG_OF_THE_PLAIN_PROJECT = [
     "];",
 ];
 
+const ROUTES_OF_THE_PLAIN_PROJECT = [
+    "<?php",
+    "",
+    'Route::name("admin.")->group(function () {',
+    '    Route::get("/users", UsersController::class)->name("users");',
+    "});",
+    "",
+    'Route::resource("posts", PostController::class);',
+    'Route::get("/login", LoginController::class)->name("login");',
+];
+
 const FILES_OF_THE_PLAIN_PROJECT = {
     "artisan": "",
     "config/app.php": '<?php\n\nreturn [\n    "name" => "Laravel",\n];\n',
     "config/livewire.php": LIVEWIRE_CONFIG_OF_THE_PLAIN_PROJECT.join("\n"),
+    "routes/web.php": ROUTES_OF_THE_PLAIN_PROJECT.join("\n"),
+    "routes/auth.php": '<?php\n\nRoute::post("/login", SignInController::class)->name("login");\n',
+    "routes/notes.md": 'Route::get("/note", NoteController::class)->name("note");',
     "app/Livewire/Counter.php": "",
     "app/Livewire/Posts/CreatePost.php": "",
     "app/Http/Livewire/OldCounter.php": "",
@@ -179,6 +213,14 @@ test("reads the name under the cursor and what it names", () => {
         ["Livewire::test('posts.create-post')", "posts", "livewire-component posts.create-post"],
         ["$dispatchTo('counter', 'saved')", "counter", "livewire-component counter"],
         ['$this->dispatch("saved")->to("pages::create-post");', "pages", "livewire-component pages::create-post"],
+        ['return redirect()->route("users.show", $user);', "users", "route users.show"],
+        ["<a href=\"{{ route('login') }}\">", "login", "route login"],
+        ['return to_route("home");', "home", "route home"],
+        ['request()->routeIs("admin.users")', "admin", "route admin.users"],
+        ['Route::has("sanctum.csrf-cookie")', "sanctum", "route sanctum.csrf-cookie"],
+        ['return route("api.v1.show_userProfile");', "api", "route api.v1.show_userProfile"],
+        ['URL::temporarySignedRoute("verify", $expires)', "verify", "route verify"],
+        ['$this->redirectRoute("own.user");', "own", "route own.user"],
     ];
 
     for (const [lineText, textUnderTheCursor, expected] of cases) {
@@ -197,6 +239,10 @@ test("reads nothing where the cursor is on no name", () => {
         ["<livewire:styles />", "styles"],
         ["<livewire:scripts />", "scripts"],
         ['return redirect()->to("home");', "home"],
+        ['$value = $request->route("user_id");', "user_id"],
+        ['$value = request()->route("token");', "token"],
+        ['$model = $this->route("post");', "post"],
+        ['Notification::route("mail", $email)', "mail"],
     ];
 
     for (const [lineText, textUnderTheCursor] of cases) {
@@ -214,6 +260,7 @@ test("reads a name on a line of its own by the call left open on the line above"
         ['"welcome",', "        return view(", "view welcome"],
         ["'counter',", "        @livewire(", "livewire-component counter"],
         ['"app.name",', "        $name = config(", "config app.name"],
+        ['"users.show",', "        return to_route(", "route users.show"],
         ['"welcome",', "        $names = [", null],
         ['"home",', "        return redirect()->to(", null],
     ];
@@ -302,6 +349,7 @@ test("opens nothing for a name that no file stands behind", () => {
         ["livewire-component", "no-such-component"],
         ["blade-component", "no-such-component"],
         ["config", "no-such-file.key"],
+        ["route", "no.such.route"],
     ];
 
     for (const [kind, name] of cases) {
@@ -352,4 +400,23 @@ test("opens a view, a published view of a package and a config of a plain projec
         "resources/views/vendor/notifications/email.blade.php:0",
     ]);
     assert.deepEqual(targetsOfThePlainProject("config", "app.name"), ["config/app.php:3"]);
+});
+
+test("opens a route on the line it gets its name on, in the routes of the project and of a module", () => {
+    const routesOfTheModule = "app-modules/UsersModule/Routes/api.php";
+
+    assert.deepEqual(targetsOf("route", "home"), ["routes/web.php:2"]);
+    assert.deepEqual(targetsOf("route", "show.users"), [`${routesOfTheModule}:3`]);
+    assert.deepEqual(targetsOf("route", "force.delete.user"), [`${routesOfTheModule}:7`]);
+});
+
+test("opens a route by its whole name: with the name of its group, or as an action of a resource", () => {
+    assert.deepEqual(targetsOfThePlainProject("route", "admin.users"), ["routes/web.php:3"]);
+    assert.deepEqual(targetsOfThePlainProject("route", "posts.show"), ["routes/web.php:6"]);
+    assert.deepEqual(targetsOfThePlainProject("route", "users"), []);
+});
+
+test("offers every place that gives the same route name, and reads only the PHP files", () => {
+    assert.deepEqual(targetsOfThePlainProject("route", "login"), ["routes/auth.php:2", "routes/web.php:7"]);
+    assert.deepEqual(targetsOfThePlainProject("route", "note"), []);
 });

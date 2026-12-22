@@ -259,54 +259,65 @@ function makeWarningsOf(document) {
     });
 }
 
-function checkVisibleDocuments(warningsOfDocuments) {
-    for (const editor of vscode.window.visibleTextEditors) {
-        const document = editor.document;
-
-        if (!checkIfDocumentIsOurs(document)) {
-            continue;
-        }
-
-        const warningsOfTheDocument = makeWarningsOf(document);
-
-        warningsOfDocuments.set(document.uri, warningsOfTheDocument);
-    }
-}
-
-function makeCheckThatWaits(check) {
+function makeCheckThatWaits(checkDocument) {
+    const documentsThatWait = new Set();
     let wait = null;
 
-    return () => {
+    const checkDocumentsThatWait = () => {
+        for (const document of documentsThatWait) {
+            checkDocument(document);
+        }
+
+        documentsThatWait.clear();
+    };
+
+    return (documents) => {
+        const ourDocuments = documents.filter(checkIfDocumentIsOurs);
+
+        if (ourDocuments.length === 0) {
+            return;
+        }
+
+        for (const document of ourDocuments) {
+            documentsThatWait.add(document);
+        }
+
         clearTimeout(wait);
 
-        wait = setTimeout(check, MILLISECONDS_TO_WAIT_BEFORE_CHECKING);
+        wait = setTimeout(checkDocumentsThatWait, MILLISECONDS_TO_WAIT_BEFORE_CHECKING);
     };
 }
 
 function keepWarningsUpToDate() {
     const warningsOfDocuments = vscode.languages.createDiagnosticCollection(NAME_OF_THE_WARNINGS);
     const filesThatChangeTheWarnings = vscode.workspace.createFileSystemWatcher(FILES_THAT_CHANGE_THE_WARNINGS);
-    const checkNow = () => checkVisibleDocuments(warningsOfDocuments);
-    const checkSoon = makeCheckThatWaits(checkNow);
 
-    const checkSoonWhenDocumentIsOurs = (change) => {
-        if (checkIfDocumentIsOurs(change.document)) {
-            checkSoon();
+    const checkDocument = (document) => {
+        if (document.isClosed) {
+            return;
         }
+
+        const warningsOfTheDocument = makeWarningsOf(document);
+
+        warningsOfDocuments.set(document.uri, warningsOfTheDocument);
     };
 
+    const checkSoon = makeCheckThatWaits(checkDocument);
+    const checkOpenDocumentsSoon = () => checkSoon(vscode.workspace.textDocuments);
+    const checkOpenedDocumentSoon = (document) => checkSoon([document]);
+    const checkChangedDocumentSoon = (change) => checkSoon([change.document]);
     const forgetWarningsOf = (document) => warningsOfDocuments.delete(document.uri);
 
-    checkNow();
+    checkOpenDocumentsSoon();
 
     return [
         warningsOfDocuments,
         filesThatChangeTheWarnings,
-        vscode.window.onDidChangeVisibleTextEditors(checkNow),
-        vscode.workspace.onDidChangeTextDocument(checkSoonWhenDocumentIsOurs),
+        vscode.workspace.onDidOpenTextDocument(checkOpenedDocumentSoon),
+        vscode.workspace.onDidChangeTextDocument(checkChangedDocumentSoon),
         vscode.workspace.onDidCloseTextDocument(forgetWarningsOf),
-        filesThatChangeTheWarnings.onDidCreate(checkSoon),
-        filesThatChangeTheWarnings.onDidDelete(checkSoon),
+        filesThatChangeTheWarnings.onDidCreate(checkOpenDocumentsSoon),
+        filesThatChangeTheWarnings.onDidDelete(checkOpenDocumentsSoon),
     ];
 }
 

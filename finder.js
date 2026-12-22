@@ -35,6 +35,8 @@ const CALLS_THAT_TAKE_A_ROUTE_NAME = [
     String.raw`[sS]ignedRoute`,
 ];
 
+const CALLS_OF_VIEW_THAT_TAKE_A_NAME = String.raw`(?<!Route::)\bview|(?<!Str::)\bmarkdown`;
+
 const CALLS_THAT_TAKE_A_NAME = [
     {
         kind: "config",
@@ -53,7 +55,7 @@ const CALLS_THAT_TAKE_A_NAME = [
     },
     {
         kind: "view",
-        call: String.raw`(?:\bview|\bmarkdown|@include(?:If)?|@extends|#\[Layout|View::(?:make|exists))\(`,
+        call: String.raw`(?:${CALLS_OF_VIEW_THAT_TAKE_A_NAME}|@include(?:If)?|@extends|#\[Layout|View::(?:make|exists))\(`,
         name: NAME_WITH_OR_WITHOUT_A_NAMESPACE,
     },
     {
@@ -103,7 +105,7 @@ const PATTERNS_OF_OTHER_PLACES = [
 
 const NAMES_LEFT_OUT_BY_KIND = {
     "blade-component": ["slot", "dynamic-component"],
-    "livewire-component": ["styles", "scripts", "script-config", "dynamic-component"],
+    "livewire-component": ["styles", "scripts", "script-config", "dynamic-component", "is"],
 };
 
 const KEY_OF_A_CONFIG_LINE = /^\s*["'](?<key>[^"']+)["']\s*=>/;
@@ -190,6 +192,12 @@ function findNameAt(lineText, character, lineTextBefore = "") {
 }
 
 function findTargets(projectFolder, foundName) {
+    const project = readProject(projectFolder);
+
+    return findTargetsIn(project, foundName);
+}
+
+function findTargetsIn(project, foundName) {
     const findersByKind = {
         "view": findViewTargets,
         "livewire-component": findLivewireComponentTargets,
@@ -202,11 +210,10 @@ function findTargets(projectFolder, foundName) {
 
     const findTargetsOfTheKind = findersByKind[foundName.kind];
 
-    return findTargetsOfTheKind(projectFolder, foundName.name);
+    return findTargetsOfTheKind(project, foundName.name);
 }
 
-function findViewTargets(projectFolder, viewName) {
-    const project = readProject(projectFolder);
+function findViewTargets(project, viewName) {
     const viewFiles = findViewFiles(project, viewName);
 
     return makeTargetOfFirstExistingFile(viewFiles);
@@ -219,8 +226,7 @@ function findViewFiles(project, viewName) {
     return viewFolders.map((folder) => path.join(folder, `${relativePath}.blade.php`));
 }
 
-function findBladeComponentTargets(projectFolder, componentName) {
-    const project = readProject(projectFolder);
+function findBladeComponentTargets(project, componentName) {
     const { namespace, relativePath } = splitName(componentName);
     const hasNoNamespace = namespace === null;
     const componentFolders = findViewFoldersOfBladeComponents(project, namespace);
@@ -234,7 +240,7 @@ function findBladeComponentTargets(projectFolder, componentName) {
     }
 
     const classPath = studlyPath(relativePath);
-    const classFile = path.join(projectFolder, CLASS_FOLDER_OF_BLADE_COMPONENTS, `${classPath}.php`);
+    const classFile = path.join(project.folder, CLASS_FOLDER_OF_BLADE_COMPONENTS, `${classPath}.php`);
     const classFiles = hasNoNamespace ? [classFile] : [];
     const classTargets = makeTargetOfFirstExistingFile(classFiles);
     const viewTargets = makeTargetOfFirstExistingFile(viewFiles);
@@ -250,8 +256,7 @@ function findViewFoldersOfBladeComponents(project, namespace) {
     return findViewFolders(project, namespace);
 }
 
-function findLivewireComponentTargets(projectFolder, componentName) {
-    const project = readProject(projectFolder);
+function findLivewireComponentTargets(project, componentName) {
     const { namespace, relativePath } = splitName(componentName);
     const classFiles = findClassFilesOfALivewireComponent(project, namespace, relativePath);
     const viewFiles = findViewFilesOfALivewireComponent(project, namespace, relativePath);
@@ -313,16 +318,16 @@ function findViewFoldersOfLivewire(project, namespace) {
     return [componentNamespaceFolder];
 }
 
-function findViewOrLivewireComponentTargets(projectFolder, name) {
-    const viewTargets = findViewTargets(projectFolder, name);
-    const livewireComponentTargets = findLivewireComponentTargets(projectFolder, name);
+function findViewOrLivewireComponentTargets(project, name) {
+    const viewTargets = findViewTargets(project, name);
+    const livewireComponentTargets = findLivewireComponentTargets(project, name);
 
     return [...viewTargets, ...livewireComponentTargets];
 }
 
-function findConfigTargets(projectFolder, configKey) {
+function findConfigTargets(project, configKey) {
     const [fileName, ...keys] = configKey.split(".");
-    const configFiles = findConfigFiles(projectFolder, fileName);
+    const configFiles = findConfigFiles(project.folder, fileName);
     const targets = [];
 
     for (const configFile of configFiles) {
@@ -412,8 +417,8 @@ function findIndentOf(line) {
     return line.length - line.trimStart().length;
 }
 
-function findRouteTargets(projectFolder, routeName) {
-    const routeFiles = findRouteFiles(projectFolder);
+function findRouteTargets(project, routeName) {
+    const routeFiles = findRouteFiles(project.folder);
     const targets = [];
 
     for (const routeFile of routeFiles) {
@@ -444,8 +449,8 @@ function findRouteFiles(projectFolder) {
     return routeFiles;
 }
 
-function findEnvTargets(projectFolder, envKey) {
-    const envFiles = findEnvFiles(projectFolder);
+function findEnvTargets(project, envKey) {
+    const envFiles = findEnvFiles(project.folder);
 
     for (const envFile of envFiles) {
         const keysOfTheFile = askTheSourceOf(envFile, env.findKeysIn);
@@ -707,6 +712,7 @@ module.exports = {
     findProjectFolder,
     findRouteFiles,
     findTargets,
+    findTargetsIn,
     findViewFiles,
     findViewFolders,
     findViewFoldersOfBladeComponents,

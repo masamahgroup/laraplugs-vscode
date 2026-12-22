@@ -6,6 +6,7 @@ const hover = require("./hover");
 const livewire = require("./livewire");
 const suggester = require("./suggester");
 const useCase = require("./use-case");
+const warnings = require("./warnings");
 
 const DOCUMENTS = [
     { scheme: "file", language: "php" },
@@ -26,6 +27,14 @@ const MESSAGE_WHEN_THERE_IS_NO_CLASS_OR_VIEW = "This file has no Livewire class 
 const MESSAGE_WHEN_THERE_IS_NO_OTHER_FILE_OF_THE_USE_CASE = "This file has no other file of a use case to go to.";
 
 const QUESTION_OF_THE_USE_CASE = "Go to which file of the use case?";
+
+const NAME_OF_THE_WARNINGS = "laraplugs";
+
+const SOURCE_OF_A_WARNING = "LaraPlugs";
+
+const FILES_THAT_CHANGE_THE_WARNINGS = "**/*.php";
+
+const MILLISECONDS_TO_WAIT_BEFORE_CHECKING = 400;
 
 const ICONS_BY_KIND = {
     "view": vscode.CompletionItemKind.File,
@@ -222,6 +231,85 @@ async function goToAnotherFileOfTheUseCase() {
     await vscode.window.showTextDocument(uri);
 }
 
+function checkIfDocumentIsOurs(document) {
+    const matchOfTheDocument = vscode.languages.match(DOCUMENTS, document);
+
+    return matchOfTheDocument > 0;
+}
+
+function makeWarningsOf(document) {
+    const filePath = document.uri.fsPath;
+    const projectFolder = finder.findProjectFolder(filePath);
+
+    if (projectFolder === null) {
+        return [];
+    }
+
+    const text = document.getText();
+    const lines = text.split(/\r?\n/);
+    const namesWithoutAFile = warnings.findNamesWithoutAFile(projectFolder, filePath, lines);
+
+    return namesWithoutAFile.map((found) => {
+        const rangeOfName = makeRangeOnLine(found.line, found.start, found.end);
+        const warning = new vscode.Diagnostic(rangeOfName, found.message, vscode.DiagnosticSeverity.Warning);
+
+        warning.source = SOURCE_OF_A_WARNING;
+
+        return warning;
+    });
+}
+
+function checkVisibleDocuments(warningsOfDocuments) {
+    for (const editor of vscode.window.visibleTextEditors) {
+        const document = editor.document;
+
+        if (!checkIfDocumentIsOurs(document)) {
+            continue;
+        }
+
+        const warningsOfTheDocument = makeWarningsOf(document);
+
+        warningsOfDocuments.set(document.uri, warningsOfTheDocument);
+    }
+}
+
+function makeCheckThatWaits(check) {
+    let wait = null;
+
+    return () => {
+        clearTimeout(wait);
+
+        wait = setTimeout(check, MILLISECONDS_TO_WAIT_BEFORE_CHECKING);
+    };
+}
+
+function keepWarningsUpToDate() {
+    const warningsOfDocuments = vscode.languages.createDiagnosticCollection(NAME_OF_THE_WARNINGS);
+    const filesThatChangeTheWarnings = vscode.workspace.createFileSystemWatcher(FILES_THAT_CHANGE_THE_WARNINGS);
+    const checkNow = () => checkVisibleDocuments(warningsOfDocuments);
+    const checkSoon = makeCheckThatWaits(checkNow);
+
+    const checkSoonWhenDocumentIsOurs = (change) => {
+        if (checkIfDocumentIsOurs(change.document)) {
+            checkSoon();
+        }
+    };
+
+    const forgetWarningsOf = (document) => warningsOfDocuments.delete(document.uri);
+
+    checkNow();
+
+    return [
+        warningsOfDocuments,
+        filesThatChangeTheWarnings,
+        vscode.window.onDidChangeVisibleTextEditors(checkNow),
+        vscode.workspace.onDidChangeTextDocument(checkSoonWhenDocumentIsOurs),
+        vscode.workspace.onDidCloseTextDocument(forgetWarningsOf),
+        filesThatChangeTheWarnings.onDidCreate(checkSoon),
+        filesThatChangeTheWarnings.onDidDelete(checkSoon),
+    ];
+}
+
 function activate(context) {
     const definitionProvider = { provideDefinition };
     const hoverProvider = { provideHover };
@@ -245,12 +333,15 @@ function activate(context) {
         goToAnotherFileOfTheUseCase,
     );
 
+    const partsThatKeepWarningsUpToDate = keepWarningsUpToDate();
+
     context.subscriptions.push(
         definitions,
         hovers,
         completions,
         commandThatGoesToClassOrView,
         commandThatGoesToAnotherFileOfTheUseCase,
+        ...partsThatKeepWarningsUpToDate,
     );
 }
 

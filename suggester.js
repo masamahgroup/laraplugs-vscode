@@ -3,6 +3,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
+const env = require("./env");
 const finder = require("./finder");
 const routes = require("./routes");
 
@@ -10,21 +11,11 @@ const BLADE_ENDING = ".blade.php";
 
 const PHP_ENDING = ".php";
 
-const FILES_WITH_ENV_KEYS = [".env", ".env.example"];
-
 const CHARACTERS_OF_A_NAME = String.raw`[\w.:-]*`;
 
 const REST_OF_A_NAME = new RegExp(`^${CHARACTERS_OF_A_NAME}`);
 
-const CALLS_THAT_TAKE_A_NAME = [
-    ...finder.CALLS_THAT_TAKE_A_NAME,
-    {
-        kind: "env",
-        call: String.raw`(?:\benv|\bEnv::get)\(`,
-    },
-];
-
-const PLACES_OF_CALLS = CALLS_THAT_TAKE_A_NAME.map((callWithAName) => {
+const PLACES_OF_CALLS = finder.CALLS_THAT_TAKE_A_NAME.map((callWithAName) => {
     const startOfTheName = String.raw`\s*${finder.NAME_OF_THE_ARGUMENT}["'](?<typed>${CHARACTERS_OF_A_NAME})$`;
 
     return {
@@ -72,8 +63,6 @@ const FILE_OF_A_SINGLE_FILE_COMPONENT = new RegExp(
 );
 
 const LINE_LEFT_OPEN = /[[(]\s*$/;
-
-const KEY_OF_AN_ENV_LINE = /^\s*(?:#\s*)?(?:export\s+)?(?<key>[A-Za-z_][A-Za-z0-9_]*)=/gm;
 
 function findPlaceAt(lineText, character, lineTextBefore = "") {
     const textBeforeTheCursor = lineText.slice(0, character);
@@ -460,20 +449,14 @@ function findRouteSuggestions(projectFolder) {
 }
 
 function findEnvSuggestions(projectFolder) {
+    const envFiles = finder.findEnvFiles(projectFolder);
     const suggestions = [];
 
-    for (const fileName of FILES_WITH_ENV_KEYS) {
-        const filePath = path.join(projectFolder, fileName);
+    for (const envFile of envFiles) {
+        const keysOfTheFile = finder.askTheSourceOf(envFile, env.findKeysIn);
 
-        if (!fs.existsSync(filePath)) {
-            continue;
-        }
-
-        const text = fs.readFileSync(filePath, "utf8");
-        const matches = text.matchAll(KEY_OF_AN_ENV_LINE);
-
-        for (const match of matches) {
-            const suggestion = makeSuggestion(projectFolder, "env", null, match.groups.key, filePath);
+        for (const found of keysOfTheFile) {
+            const suggestion = makeSuggestion(projectFolder, "env", null, found.key, envFile);
 
             suggestions.push(suggestion);
         }

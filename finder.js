@@ -3,6 +3,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
+const env = require("./env");
 const routes = require("./routes");
 
 const VIEW_FOLDERS_OF_A_SUB_MODULE = ["components", "pages", "notifications", "mails"];
@@ -14,6 +15,8 @@ const CLASS_FOLDER_OF_BLADE_COMPONENTS = "app/View/Components";
 const USUAL_COMPONENT_LOCATIONS_OF_LIVEWIRE = ["views/components", "views/livewire"];
 
 const EMOJI_OF_A_LIVEWIRE_FILE = "⚡";
+
+const ENV_FILES = [".env", ".env.example"];
 
 const NAME_OF_THE_ARGUMENT = String.raw`(?:[a-z_]+:\s*)?`;
 
@@ -57,6 +60,11 @@ const CALLS_THAT_TAKE_A_NAME = [
         kind: "route",
         call: String.raw`(?:${CALLS_THAT_TAKE_A_ROUTE_NAME.join("|")})\(`,
         name: String.raw`[A-Za-z0-9_.-]+`,
+    },
+    {
+        kind: "env",
+        call: String.raw`(?:(?<!@)\benv|\bEnv::get(?:OrFail)?)\(`,
+        name: String.raw`[A-Za-z_][A-Za-z0-9_]*`,
     },
 ];
 
@@ -189,6 +197,7 @@ function findTargets(projectFolder, foundName) {
         "blade-component": findBladeComponentTargets,
         "config": findConfigTargets,
         "route": findRouteTargets,
+        "env": findEnvTargets,
     };
 
     const findTargetsOfTheKind = findersByKind[foundName.kind];
@@ -430,6 +439,37 @@ function findRouteFiles(projectFolder) {
     return routeFiles;
 }
 
+function findEnvTargets(projectFolder, envKey) {
+    const envFiles = findEnvFiles(projectFolder);
+
+    for (const envFile of envFiles) {
+        const keysOfTheFile = askTheSourceOf(envFile, env.findKeysIn);
+        const linesOfTheKey = findLinesOfAnEnvKey(keysOfTheFile, envKey);
+        const fileHasTheKey = linesOfTheKey.length > 0;
+
+        if (fileHasTheKey) {
+            return linesOfTheKey.map((line) => ({ filePath: envFile, line }));
+        }
+    }
+
+    return [];
+}
+
+function findLinesOfAnEnvKey(keysOfTheFile, envKey) {
+    const placesOfTheKey = keysOfTheFile.filter((found) => found.key === envKey);
+    const placesThatSetTheKey = placesOfTheKey.filter((found) => found.isSet);
+    const keyIsSet = placesThatSetTheKey.length > 0;
+    const placesToOpen = keyIsSet ? placesThatSetTheKey : placesOfTheKey;
+
+    return placesToOpen.map((found) => found.line);
+}
+
+function findEnvFiles(projectFolder) {
+    const envFiles = ENV_FILES.map((fileName) => path.join(projectFolder, fileName));
+
+    return envFiles.filter((envFile) => fs.existsSync(envFile));
+}
+
 function findViewFolders(project, namespace) {
     if (namespace === null) {
         return [path.join(project.folder, "resources", "views")];
@@ -636,6 +676,7 @@ module.exports = {
     NAME_OF_THE_ARGUMENT,
     askTheSourceOf,
     findClassFoldersOfLivewire,
+    findEnvFiles,
     findFilesIn,
     findFolderOfPublishedViews,
     findFoldersOfTheProjectAndItsModules,

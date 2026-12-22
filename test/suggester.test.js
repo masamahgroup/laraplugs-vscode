@@ -238,6 +238,7 @@ test("finds the place where a name is being typed, and what goes there", () => {
         ['URL::temporarySignedRoute("ver|", $expires)', "route [ver]"],
         ['"name" => env("APP_|", "Laravel"),', "env [APP_]"],
         ['Env::get("|")', "env []"],
+        ['Env::getOrFail("APP_|")', "env [APP_]"],
         ['$response->assertSee("own-user::|");', "view-or-livewire-component [own-user::]"],
     ];
 
@@ -274,6 +275,7 @@ test("finds no place where no name goes", () => {
         '$id = request()->route("|");',
         '$post = $this->route("po|");',
         'Notification::route("ma|", $email)',
+        '@env("lo|")',
         'return redirect()->to("/ho|");',
         "$total = $price - |",
         'return view(|"welcome");',
@@ -484,8 +486,28 @@ test("suggests nothing for a project that has none of the folders", () => {
     assert.deepEqual(allNames, []);
 });
 
+test("tells of each suggestion what kind of name it is", () => {
+    const kinds = ["view", "livewire-component", "blade-component", "config", "route", "env"];
+
+    for (const kind of kinds) {
+        const suggestions = suggester.findSuggestions(projectFolder, kind);
+        const kindsOfTheSuggestions = suggestions.map((suggestion) => suggestion.kind);
+        const differentKinds = [...new Set(kindsOfTheSuggestions)];
+
+        assert.deepEqual(differentKinds, [kind], kind);
+    }
+});
+
 test("suggests only names that open a file", () => {
-    const kinds = ["view", "livewire-component", "blade-component", "config", "route", "view-or-livewire-component"];
+    const kinds = [
+        "view",
+        "livewire-component",
+        "blade-component",
+        "config",
+        "route",
+        "env",
+        "view-or-livewire-component",
+    ];
 
     for (const kind of kinds) {
         const namesOfTheProject = namesThatOpenNothing(projectFolder, kind);

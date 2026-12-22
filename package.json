@@ -1,7 +1,7 @@
 {
     "name": "laraplugs",
     "displayName": "LaraPlugs",
-    "description": "Opens the views, Livewire components, Blade components, configs and routes of a Laravel or LaraPlugs project from their names, and suggests those names and env keys while typing.",
+    "description": "Opens the views, Livewire components, Blade components, configs, routes and env keys of a Laravel or LaraPlugs project from their names, and suggests those names while typing.",
     "version": "0.0.1",
     "publisher": "laraplugs",
     "engines": {

@@ -54,8 +54,26 @@ const USERS_ROUTES = [
     "});",
 ];
 
+const ENV = [
+    "APP_NAME=LaraPlugs",
+    "",
+    "# DB_CONNECTION=sqlite",
+    "DB_CONNECTION=pgsql",
+    "# DB_HOST=127.0.0.1",
+    "APP_URL=http://localhost",
+    "APP_URL=http://example.test",
+];
+
+const ENV_EXAMPLE = [
+    "APP_NAME=",
+    "DB_HOST=127.0.0.1",
+    "MAIL_HOST=",
+];
+
 const FILES_OF_THE_PROJECT = {
     "artisan": "",
+    ".env": ENV.join("\n"),
+    ".env.example": ENV_EXAMPLE.join("\n"),
     "config/app.php": '<?php\n\nreturn [\n    "name" => "LaraPlugs",\n];\n',
     "config/livewire.php": LIVEWIRE_CONFIG.join("\n"),
     "routes/web.php": WEB_ROUTES.join("\n"),
@@ -221,6 +239,10 @@ test("reads the name under the cursor and what it names", () => {
         ['return route("api.v1.show_userProfile");', "api", "route api.v1.show_userProfile"],
         ['URL::temporarySignedRoute("verify", $expires)', "verify", "route verify"],
         ['$this->redirectRoute("own.user");', "own", "route own.user"],
+        ['"name" => env("APP_NAME", "Laravel"),', "APP_NAME", "env APP_NAME"],
+        ['$bucket = Env::get("AWS_S3_BUCKET");', "AWS_S3", "env AWS_S3_BUCKET"],
+        ["$proxy = env('http_proxy');", "http_proxy", "env http_proxy"],
+        ["$key = Env::getOrFail('APP_KEY');", "APP_KEY", "env APP_KEY"],
     ];
 
     for (const [lineText, textUnderTheCursor, expected] of cases) {
@@ -243,6 +265,8 @@ test("reads nothing where the cursor is on no name", () => {
         ['$value = request()->route("token");', "token"],
         ['$model = $this->route("post");', "post"],
         ['Notification::route("mail", $email)', "mail"],
+        ['@env("local")', "local"],
+        ['putenv("APP_ENV=testing");', "APP_ENV"],
     ];
 
     for (const [lineText, textUnderTheCursor] of cases) {
@@ -261,6 +285,7 @@ test("reads a name on a line of its own by the call left open on the line above"
         ["'counter',", "        @livewire(", "livewire-component counter"],
         ['"app.name",', "        $name = config(", "config app.name"],
         ['"users.show",', "        return to_route(", "route users.show"],
+        ['"APP_NAME",', '        "name" => env(', "env APP_NAME"],
         ['"welcome",', "        $names = [", null],
         ['"home",', "        return redirect()->to(", null],
     ];
@@ -350,6 +375,7 @@ test("opens nothing for a name that no file stands behind", () => {
         ["blade-component", "no-such-component"],
         ["config", "no-such-file.key"],
         ["route", "no.such.route"],
+        ["env", "NO_SUCH_KEY"],
     ];
 
     for (const [kind, name] of cases) {
@@ -419,4 +445,22 @@ test("opens a route by its whole name: with the name of its group, or as an acti
 test("offers every place that gives the same route name, and reads only the PHP files", () => {
     assert.deepEqual(targetsOfThePlainProject("route", "login"), ["routes/auth.php:2", "routes/web.php:7"]);
     assert.deepEqual(targetsOfThePlainProject("route", "note"), []);
+});
+
+test("opens an env key on the line that sets it, in the env file before the example file", () => {
+    assert.deepEqual(targetsOf("env", "APP_NAME"), [".env:0"]);
+    assert.deepEqual(targetsOf("env", "MAIL_HOST"), [".env.example:2"]);
+});
+
+test("opens an env key where it is commented out only when no line of the file sets it", () => {
+    assert.deepEqual(targetsOf("env", "DB_CONNECTION"), [".env:3"]);
+    assert.deepEqual(targetsOf("env", "DB_HOST"), [".env:4"]);
+});
+
+test("offers every line that sets the same env key", () => {
+    assert.deepEqual(targetsOf("env", "APP_URL"), [".env:5", ".env:6"]);
+});
+
+test("opens no env key in a project without env files", () => {
+    assert.deepEqual(targetsOfThePlainProject("env", "APP_NAME"), []);
 });

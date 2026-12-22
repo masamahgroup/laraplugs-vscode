@@ -1,3 +1,4 @@
 test/**
 test-support/**
 .gitignore
+logo.svg

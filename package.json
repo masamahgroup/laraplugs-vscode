@@ -1,7 +1,7 @@
 {
     "name": "laraplugs",
     "displayName": "LaraPlugs",
-    "description": "Opens the views, Livewire components, Blade components, configs, routes and env keys of a Laravel or LaraPlugs project from their names, suggests those names while typing, and goes from a Livewire class to its view and back.",
+    "description": "Opens the views, Livewire components, Blade components, configs, routes and env keys of a Laravel or LaraPlugs project from their names, suggests those names while typing, and goes from a Livewire class to its view and back, and between the files of one use case of a LaraPlugs module.",
     "version": "0.0.1",
     "publisher": "laraplugs",
     "engines": {
@@ -21,6 +21,11 @@
                 "command": "laraplugs.goToClassOrViewOfLivewireComponent",
                 "title": "Go to the Class or View of the Livewire Component",
                 "category": "LaraPlugs"
+            },
+            {
+                "command": "laraplugs.goToAnotherFileOfTheUseCase",
+                "title": "Go to Another File of the Use Case",
+                "category": "LaraPlugs"
             }
         ],
         "keybindings": [
@@ -28,6 +33,11 @@
                 "command": "laraplugs.goToClassOrViewOfLivewireComponent",
                 "key": "alt+o",
                 "when": "editorTextFocus && resourceLangId =~ /^(php|blade)$/"
+            },
+            {
+                "command": "laraplugs.goToAnotherFileOfTheUseCase",
+                "key": "alt+u",
+                "when": "editorTextFocus && resourceLangId == php"
             }
         ]
     },

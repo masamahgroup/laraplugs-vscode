@@ -4,6 +4,7 @@ const vscode = require("vscode");
 const finder = require("./finder");
 const livewire = require("./livewire");
 const suggester = require("./suggester");
+const useCase = require("./use-case");
 
 const DOCUMENTS = [
     { scheme: "file", language: "php" },
@@ -15,9 +16,15 @@ const CHARACTERS_THAT_ASK_FOR_SUGGESTIONS = ['"', "'", ":", "-", "."];
 
 const COMMAND_THAT_GOES_TO_CLASS_OR_VIEW = "laraplugs.goToClassOrViewOfLivewireComponent";
 
+const COMMAND_THAT_GOES_TO_ANOTHER_FILE_OF_THE_USE_CASE = "laraplugs.goToAnotherFileOfTheUseCase";
+
 const COMMAND_THAT_GOES_TO_LOCATIONS = "editor.action.goToLocations";
 
 const MESSAGE_WHEN_THERE_IS_NO_CLASS_OR_VIEW = "This file has no Livewire class or view to go to.";
+
+const MESSAGE_WHEN_THERE_IS_NO_OTHER_FILE_OF_THE_USE_CASE = "This file has no other file of a use case to go to.";
+
+const QUESTION_OF_THE_USE_CASE = "Go to which file of the use case?";
 
 const ICONS_BY_KIND = {
     "view": vscode.CompletionItemKind.File,
@@ -100,10 +107,28 @@ function provideCompletionItems(document, position) {
     });
 }
 
-async function goToClassOrViewOfLivewireComponent() {
+function findEditorOfAFile() {
     const editor = vscode.window.activeTextEditor;
+    const hasAFile = editor?.document.uri.scheme === "file";
 
-    if (editor === undefined || editor.document.uri.scheme !== "file") {
+    return hasAFile ? editor : null;
+}
+
+function goToLocations(editor, locations, messageWhenThereAreNone) {
+    return vscode.commands.executeCommand(
+        COMMAND_THAT_GOES_TO_LOCATIONS,
+        editor.document.uri,
+        editor.selection.active,
+        locations,
+        "peek",
+        messageWhenThereAreNone,
+    );
+}
+
+async function goToClassOrViewOfLivewireComponent() {
+    const editor = findEditorOfAFile();
+
+    if (editor === null) {
         return;
     }
 
@@ -118,14 +143,43 @@ async function goToClassOrViewOfLivewireComponent() {
         return new vscode.Location(uri, startOfTheFile);
     });
 
-    await vscode.commands.executeCommand(
-        COMMAND_THAT_GOES_TO_LOCATIONS,
-        editor.document.uri,
-        editor.selection.active,
-        locations,
-        "peek",
-        MESSAGE_WHEN_THERE_IS_NO_CLASS_OR_VIEW,
-    );
+    await goToLocations(editor, locations, MESSAGE_WHEN_THERE_IS_NO_CLASS_OR_VIEW);
+}
+
+async function goToAnotherFileOfTheUseCase() {
+    const editor = findEditorOfAFile();
+
+    if (editor === null) {
+        return;
+    }
+
+    const filePath = editor.document.uri.fsPath;
+    const projectFolder = finder.findProjectFolder(filePath);
+    const otherFiles = projectFolder === null ? [] : useCase.findOtherFilesOf(projectFolder, filePath);
+
+    if (otherFiles.length === 0) {
+        await goToLocations(editor, [], MESSAGE_WHEN_THERE_IS_NO_OTHER_FILE_OF_THE_USE_CASE);
+
+        return;
+    }
+
+    const choices = otherFiles.map((otherFile) => ({
+        label: otherFile.name,
+        description: otherFile.detail,
+        filePath: otherFile.filePath,
+    }));
+
+    const isTheOnlyChoice = choices.length === 1;
+    const question = { placeHolder: QUESTION_OF_THE_USE_CASE, matchOnDescription: true };
+    const chosen = isTheOnlyChoice ? choices[0] : await vscode.window.showQuickPick(choices, question);
+
+    if (chosen === undefined) {
+        return;
+    }
+
+    const uri = vscode.Uri.file(chosen.filePath);
+
+    await vscode.window.showTextDocument(uri);
 }
 
 function activate(context) {
@@ -144,7 +198,17 @@ function activate(context) {
         goToClassOrViewOfLivewireComponent,
     );
 
-    context.subscriptions.push(definitions, completions, commandThatGoesToClassOrView);
+    const commandThatGoesToAnotherFileOfTheUseCase = vscode.commands.registerCommand(
+        COMMAND_THAT_GOES_TO_ANOTHER_FILE_OF_THE_USE_CASE,
+        goToAnotherFileOfTheUseCase,
+    );
+
+    context.subscriptions.push(
+        definitions,
+        completions,
+        commandThatGoesToClassOrView,
+        commandThatGoesToAnotherFileOfTheUseCase,
+    );
 }
 
 function deactivate() {}

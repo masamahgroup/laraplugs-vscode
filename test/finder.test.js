@@ -464,3 +464,24 @@ test("offers every line that sets the same env key", () => {
 test("opens no env key in a project without env files", () => {
     assert.deepEqual(targetsOfThePlainProject("env", "APP_NAME"), []);
 });
+
+test("keeps the answer to each question about a file apart, and asks again when the file changes", () => {
+    const filePath = fileOfTheProject("kept-answers.txt");
+    const countTheLines = (source) => source.split("\n").length;
+    const findTheFirstLine = (source) => source.split("\n")[0];
+
+    fs.writeFileSync(filePath, "first\nsecond");
+
+    const numberOfLines = finder.askTheSourceOf(filePath, countTheLines);
+    const firstLine = finder.askTheSourceOf(filePath, findTheFirstLine);
+    const numberOfLinesAskedAgain = finder.askTheSourceOf(filePath, countTheLines);
+
+    fs.appendFileSync(filePath, "\nthird");
+
+    const numberOfLinesAfterTheChange = finder.askTheSourceOf(filePath, countTheLines);
+
+    assert.equal(numberOfLines, 2);
+    assert.equal(firstLine, "first");
+    assert.equal(numberOfLinesAskedAgain, 2);
+    assert.equal(numberOfLinesAfterTheChange, 3);
+});

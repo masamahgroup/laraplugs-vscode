@@ -6,6 +6,7 @@ const path = require("node:path");
 const { after, before, test } = require("node:test");
 
 const livewire = require("../livewire");
+const suggester = require("../suggester");
 const { makeProject } = require("../test-support/make-project");
 
 const LIVEWIRE_CONFIG = [
@@ -166,6 +167,22 @@ test("goes from a Livewire class to the view its render() gives back, and from t
 
     assert.deepEqual(otherFilesOf(classFile), [viewFile]);
     assert.deepEqual(otherFilesOf(viewFile), [classFile]);
+});
+
+test("still goes from a class to its view after the names of the Livewire components were suggested", () => {
+    const freshProjectFolder = makeProject("laraplugs-vscode-livewire-fresh-", FILES_OF_THE_PROJECT);
+    const classFile = `${OWN_USER}/Livewire/Components/OwnUserMenuComponent.php`;
+    const viewFile = `${OWN_USER}/resources/views/components/own-user-menu-component.blade.php`;
+    const suggestions = suggester.findSuggestions(freshProjectFolder, "livewire-component");
+    const suggestedNames = suggestions.map((suggestion) => suggestion.name);
+    const viewFilesOfTheClass = otherFilesIn(freshProjectFolder, classFile);
+    const classFilesOfTheView = otherFilesIn(freshProjectFolder, viewFile);
+
+    fs.rmSync(freshProjectFolder, { recursive: true, force: true });
+
+    assert.equal(suggestedNames.includes("own-user::own-user-menu-component"), true);
+    assert.deepEqual(viewFilesOfTheClass, [viewFile]);
+    assert.deepEqual(classFilesOfTheView, [classFile]);
 });
 
 test("goes between a page class of a sub-module and its view", () => {

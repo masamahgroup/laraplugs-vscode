@@ -113,7 +113,7 @@ const COMPONENT_NAMESPACE_OF_LIVEWIRE =
 
 const COMPONENT_LOCATION_OF_LIVEWIRE = /^\s*resource_path\(\s*["'](?<folder>[^"']+)["']\s*\)\s*,?\s*$/gm;
 
-const answersBySourceFile = new Map();
+const answersByQuestion = new Map();
 
 function findProjectFolder(filePath) {
     let folder = path.dirname(filePath);
@@ -615,6 +615,7 @@ function findFilesInside(folder, folderInside) {
 }
 
 function askTheSourceOf(filePath, question) {
+    const answersBySourceFile = findAnswersTo(question);
     const stateOfTheFile = fs.statSync(filePath);
     const changedAt = stateOfTheFile.mtimeMs;
     const size = stateOfTheFile.size;
@@ -631,6 +632,20 @@ function askTheSourceOf(filePath, question) {
     answersBySourceFile.set(filePath, { changedAt, size, answer });
 
     return answer;
+}
+
+function findAnswersTo(question) {
+    const keptAnswers = answersByQuestion.get(question);
+
+    if (keptAnswers !== undefined) {
+        return keptAnswers;
+    }
+
+    const answersBySourceFile = new Map();
+
+    answersByQuestion.set(question, answersBySourceFile);
+
+    return answersBySourceFile;
 }
 
 function splitName(name) {

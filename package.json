@@ -1,7 +1,7 @@
 {
     "name": "laraplugs",
     "displayName": "LaraPlugs",
-    "description": "Opens the views, Livewire components, Blade components, configs, routes and env keys of a Laravel or LaraPlugs project from their names, tells on hover which file a name opens, warns under a view, Livewire component or Blade component that no file stands behind and offers to create the missing view, suggests those names while typing, and goes from a Livewire class to its view and back and between the files of one use case of a LaraPlugs module.",
+    "description": "Opens the views, Livewire components, Blade components, configs, routes and env keys of a Laravel or LaraPlugs project from their names, tells on hover which file a name opens, warns under a view, Livewire component or Blade component that no file stands behind and offers to create the missing view, suggests those names while typing, goes from a Livewire class to its view and back and between the files of one use case of a LaraPlugs module, and runs an Artisan command, the tests of the open file and Mago on the open file.",
     "version": "0.0.1",
     "publisher": "laraplugs",
     "engines": {
@@ -25,6 +25,21 @@
             {
                 "command": "laraplugs.goToAnotherFileOfTheUseCase",
                 "title": "Go to Another File of the Use Case",
+                "category": "LaraPlugs"
+            },
+            {
+                "command": "laraplugs.runAnArtisanCommand",
+                "title": "Run an Artisan Command",
+                "category": "LaraPlugs"
+            },
+            {
+                "command": "laraplugs.runTheTestsOfThisFile",
+                "title": "Run the Tests of This File",
+                "category": "LaraPlugs"
+            },
+            {
+                "command": "laraplugs.runMagoOnThisFile",
+                "title": "Run Mago on This File",
                 "category": "LaraPlugs"
             }
         ],

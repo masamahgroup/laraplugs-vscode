@@ -719,4 +719,5 @@ module.exports = {
     findViewFoldersOfLivewire,
     kebabCase,
     readProject,
+    studlyCase,
 };

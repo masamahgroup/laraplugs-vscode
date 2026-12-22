@@ -1,6 +1,10 @@
 "use strict";
 
+const childProcess = require("node:child_process");
+const path = require("node:path");
+
 const vscode = require("vscode");
+const commands = require("./commands");
 const finder = require("./finder");
 const hover = require("./hover");
 const livewire = require("./livewire");
@@ -21,6 +25,12 @@ const COMMAND_THAT_GOES_TO_CLASS_OR_VIEW = "laraplugs.goToClassOrViewOfLivewireC
 
 const COMMAND_THAT_GOES_TO_ANOTHER_FILE_OF_THE_USE_CASE = "laraplugs.goToAnotherFileOfTheUseCase";
 
+const COMMAND_THAT_RUNS_AN_ARTISAN_COMMAND = "laraplugs.runAnArtisanCommand";
+
+const COMMAND_THAT_RUNS_THE_TESTS_OF_THIS_FILE = "laraplugs.runTheTestsOfThisFile";
+
+const COMMAND_THAT_RUNS_MAGO_ON_THIS_FILE = "laraplugs.runMagoOnThisFile";
+
 const COMMAND_THAT_GOES_TO_LOCATIONS = "editor.action.goToLocations";
 
 const COMMAND_THAT_OPENS_A_FILE = "vscode.open";
@@ -30,6 +40,35 @@ const MESSAGE_WHEN_THERE_IS_NO_CLASS_OR_VIEW = "This file has no Livewire class 
 const MESSAGE_WHEN_THERE_IS_NO_OTHER_FILE_OF_THE_USE_CASE = "This file has no other file of a use case to go to.";
 
 const QUESTION_OF_THE_USE_CASE = "Go to which file of the use case?";
+
+const COMMAND_THAT_LISTS_ARTISAN = "php artisan list --format=json";
+
+const MOST_BYTES_OF_THE_LIST_OF_ARTISAN = 16 * 1024 * 1024;
+
+const MOST_MILLISECONDS_TO_WAIT_FOR_ARTISAN = 60000;
+
+const NAME_OF_THE_ARTISAN_FILE = "artisan";
+
+const TITLE_WHILE_ARTISAN_IS_READ = "Reading the Artisan commands";
+
+const QUESTION_OF_ARTISAN = "Run which Artisan command?";
+
+const PLACEHOLDER_OF_THE_REST_OF_ARTISAN = "What comes after the command, or nothing";
+
+const MESSAGE_WHEN_NO_FOLDER_IS_OPEN = "Open the folder of the project to run this command.";
+
+const MESSAGE_WHEN_THERE_IS_NO_PROJECT = "No Laravel project is open.";
+
+const MESSAGE_WHEN_ARTISAN_CANNOT_BE_READ =
+    "The Artisan commands of this project could not be read. Run php artisan list in a terminal to see why.";
+
+const MESSAGE_WHEN_THERE_IS_NO_TEST = "This file has no test to run.";
+
+const MESSAGE_WHEN_MAGO_CANNOT_RUN = "Mago runs on the PHP files of a project that has a mago.toml.";
+
+const TYPE_OF_A_TASK = "laraplugs";
+
+const SOURCE_OF_A_TASK = "LaraPlugs";
 
 const NAME_OF_THE_WARNINGS = "laraplugs";
 
@@ -234,6 +273,189 @@ async function goToAnotherFileOfTheUseCase() {
     await vscode.window.showTextDocument(uri);
 }
 
+function makeCommandThatNeedsAFolder(command) {
+    return () => {
+        const hasAFolderOpen = vscode.workspace.workspaceFolders !== undefined;
+
+        if (!hasAFolderOpen) {
+            vscode.window.showInformationMessage(MESSAGE_WHEN_NO_FOLDER_IS_OPEN);
+
+            return undefined;
+        }
+
+        return command();
+    };
+}
+
+function findProjectOfTheWindow() {
+    const editor = findEditorOfAFile();
+    const foldersOfTheWindow = vscode.workspace.workspaceFolders;
+    const filesToLookFrom = foldersOfTheWindow.map((folder) => path.join(folder.uri.fsPath, NAME_OF_THE_ARTISAN_FILE));
+
+    if (editor !== null) {
+        filesToLookFrom.unshift(editor.document.uri.fsPath);
+    }
+
+    for (const fileToLookFrom of filesToLookFrom) {
+        const projectFolder = finder.findProjectFolder(fileToLookFrom);
+
+        if (projectFolder !== null) {
+            return projectFolder;
+        }
+    }
+
+    return null;
+}
+
+function readArtisanCommands(projectFolder) {
+    const options = {
+        cwd: projectFolder,
+        maxBuffer: MOST_BYTES_OF_THE_LIST_OF_ARTISAN,
+        timeout: MOST_MILLISECONDS_TO_WAIT_FOR_ARTISAN,
+        windowsHide: true,
+    };
+
+    return new Promise((resolve) => {
+        childProcess.exec(COMMAND_THAT_LISTS_ARTISAN, options, (error, output) => {
+            const artisanCommands = commands.findArtisanCommandsIn(output);
+
+            resolve(artisanCommands);
+        });
+    });
+}
+
+function makeTask(name, execution) {
+    const definition = { type: TYPE_OF_A_TASK };
+    const task = new vscode.Task(definition, vscode.TaskScope.Workspace, name, SOURCE_OF_A_TASK, execution);
+
+    task.presentationOptions = { reveal: vscode.TaskRevealKind.Always, panel: vscode.TaskPanelKind.Shared };
+
+    return task;
+}
+
+function makeTaskOfARun(projectFolder, run) {
+    const execution = new vscode.ShellExecution(run.command, run.values, { cwd: projectFolder });
+
+    return makeTask(run.name, execution);
+}
+
+function runTaskToItsEnd(task) {
+    return new Promise((resolve) => {
+        const whenATaskEnds = vscode.tasks.onDidEndTask((ended) => {
+            if (ended.execution.task !== task) {
+                return;
+            }
+
+            whenATaskEnds.dispose();
+            resolve();
+        });
+
+        vscode.tasks.executeTask(task);
+    });
+}
+
+async function runAnArtisanCommand() {
+    const projectFolder = findProjectOfTheWindow();
+
+    if (projectFolder === null) {
+        vscode.window.showInformationMessage(MESSAGE_WHEN_THERE_IS_NO_PROJECT);
+
+        return;
+    }
+
+    const progress = { location: vscode.ProgressLocation.Window, title: TITLE_WHILE_ARTISAN_IS_READ };
+    const artisanCommands = await vscode.window.withProgress(progress, () => readArtisanCommands(projectFolder));
+
+    if (artisanCommands === null) {
+        vscode.window.showErrorMessage(MESSAGE_WHEN_ARTISAN_CANNOT_BE_READ);
+
+        return;
+    }
+
+    const choices = artisanCommands.map((artisanCommand) => ({
+        label: artisanCommand.name,
+        description: artisanCommand.description,
+        usage: artisanCommand.usage,
+    }));
+
+    const question = { placeHolder: QUESTION_OF_ARTISAN, matchOnDescription: true };
+    const chosen = await vscode.window.showQuickPick(choices, question);
+
+    if (chosen === undefined) {
+        return;
+    }
+
+    const questionOfTheRest = {
+        prompt: `php artisan ${chosen.usage}`,
+        placeHolder: PLACEHOLDER_OF_THE_REST_OF_ARTISAN,
+    };
+
+    const restOfTheLine = await vscode.window.showInputBox(questionOfTheRest);
+
+    if (restOfTheLine === undefined) {
+        return;
+    }
+
+    const run = commands.makeRunOfArtisan(chosen.label, restOfTheLine);
+    const execution = new vscode.ShellExecution(run.commandLine, { cwd: projectFolder });
+    const task = makeTask(run.name, execution);
+
+    task.presentationOptions = { ...task.presentationOptions, focus: true };
+
+    await vscode.tasks.executeTask(task);
+}
+
+async function runTheTestsOfThisFile() {
+    const editor = findEditorOfAFile();
+
+    if (editor === null) {
+        return;
+    }
+
+    const filePath = editor.document.uri.fsPath;
+    const projectFolder = finder.findProjectFolder(filePath);
+    const testFiles = projectFolder === null ? [] : commands.findTestFilesOf(projectFolder, filePath);
+
+    if (testFiles.length === 0) {
+        await goToLocations(editor, [], MESSAGE_WHEN_THERE_IS_NO_TEST);
+
+        return;
+    }
+
+    await editor.document.save();
+
+    const run = commands.makeRunOfTests(projectFolder, testFiles);
+    const task = makeTaskOfARun(projectFolder, run);
+
+    await vscode.tasks.executeTask(task);
+}
+
+async function runMagoOnThisFile() {
+    const editor = findEditorOfAFile();
+
+    if (editor === null) {
+        return;
+    }
+
+    const filePath = editor.document.uri.fsPath;
+    const projectFolder = finder.findProjectFolder(filePath);
+    const runs = projectFolder === null ? [] : commands.makeRunsOfMago(projectFolder, filePath);
+
+    if (runs.length === 0) {
+        await goToLocations(editor, [], MESSAGE_WHEN_MAGO_CANNOT_RUN);
+
+        return;
+    }
+
+    await editor.document.save();
+
+    for (const run of runs) {
+        const task = makeTaskOfARun(projectFolder, run);
+
+        await runTaskToItsEnd(task);
+    }
+}
+
 function checkIfDocumentIsOurs(document) {
     const matchOfTheDocument = vscode.languages.match(DOCUMENTS, document);
 
@@ -388,6 +610,25 @@ function activate(context) {
         goToAnotherFileOfTheUseCase,
     );
 
+    const runAnArtisanCommandInAFolder = makeCommandThatNeedsAFolder(runAnArtisanCommand);
+    const runTheTestsOfThisFileInAFolder = makeCommandThatNeedsAFolder(runTheTestsOfThisFile);
+    const runMagoOnThisFileInAFolder = makeCommandThatNeedsAFolder(runMagoOnThisFile);
+
+    const commandThatRunsAnArtisanCommand = vscode.commands.registerCommand(
+        COMMAND_THAT_RUNS_AN_ARTISAN_COMMAND,
+        runAnArtisanCommandInAFolder,
+    );
+
+    const commandThatRunsTheTestsOfThisFile = vscode.commands.registerCommand(
+        COMMAND_THAT_RUNS_THE_TESTS_OF_THIS_FILE,
+        runTheTestsOfThisFileInAFolder,
+    );
+
+    const commandThatRunsMagoOnThisFile = vscode.commands.registerCommand(
+        COMMAND_THAT_RUNS_MAGO_ON_THIS_FILE,
+        runMagoOnThisFileInAFolder,
+    );
+
     const partsThatKeepWarningsUpToDate = keepWarningsUpToDate();
 
     context.subscriptions.push(
@@ -397,6 +638,9 @@ function activate(context) {
         completions,
         commandThatGoesToClassOrView,
         commandThatGoesToAnotherFileOfTheUseCase,
+        commandThatRunsAnArtisanCommand,
+        commandThatRunsTheTestsOfThisFile,
+        commandThatRunsMagoOnThisFile,
         ...partsThatKeepWarningsUpToDate,
     );
 }

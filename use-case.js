@@ -46,10 +46,7 @@ function findOtherFilesOf(projectFolder, filePath) {
 }
 
 function findUseCaseOf(projectFolder, filePath) {
-    const modulesFolder = path.join(projectFolder, FOLDER_OF_THE_MODULES);
-    const pathInTheModules = makePathWithSlashes(modulesFolder, filePath);
-    const [moduleName, ...foldersAndFile] = pathInTheModules.split("/");
-    const fileName = foldersAndFile.at(-1) ?? "";
+    const fileName = path.basename(filePath);
     const part = PARTS_OF_A_USE_CASE.find((possiblePart) => fileName.endsWith(`${possiblePart.ending}${PHP_ENDING}`));
 
     if (part === undefined) {
@@ -58,9 +55,17 @@ function findUseCaseOf(projectFolder, filePath) {
 
     const endingOfTheFile = `${part.ending}${PHP_ENDING}`;
     const name = fileName.slice(0, -endingOfTheFile.length);
-    const moduleFolder = path.join(modulesFolder, moduleName);
+    const moduleFolder = findModuleFolderOf(projectFolder, filePath);
 
     return { name, moduleFolder };
+}
+
+function findModuleFolderOf(projectFolder, filePath) {
+    const modulesFolder = path.join(projectFolder, FOLDER_OF_THE_MODULES);
+    const pathInTheModules = makePathWithSlashes(modulesFolder, filePath);
+    const [moduleName] = pathInTheModules.split("/");
+
+    return path.join(modulesFolder, moduleName);
 }
 
 function findFilesOfAPart(useCase, part) {
@@ -85,6 +90,10 @@ function findFoldersOfAPart(moduleFolder, part) {
         return [path.join(moduleFolder, part.folder)];
     }
 
+    return findTestFoldersOfAModule(moduleFolder);
+}
+
+function findTestFoldersOfAModule(moduleFolder) {
     const folderOfTheSubModules = path.join(moduleFolder, FOLDER_OF_THE_SUB_MODULES);
     const namesOfTheSubModules = finder.findNamesOfFoldersIn(folderOfTheSubModules);
 
@@ -99,4 +108,4 @@ function makePathWithSlashes(fromFolder, filePath) {
     return relativePath.split(path.sep).join("/");
 }
 
-module.exports = { findOtherFilesOf };
+module.exports = { findModuleFolderOf, findOtherFilesOf, findTestFoldersOfAModule };

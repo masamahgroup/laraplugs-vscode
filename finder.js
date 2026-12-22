@@ -207,11 +207,16 @@ function findTargets(projectFolder, foundName) {
 
 function findViewTargets(projectFolder, viewName) {
     const project = readProject(projectFolder);
-    const { namespace, relativePath } = splitName(viewName);
-    const viewFolders = findViewFolders(project, namespace);
-    const viewFiles = viewFolders.map((folder) => path.join(folder, `${relativePath}.blade.php`));
+    const viewFiles = findViewFiles(project, viewName);
 
     return makeTargetOfFirstExistingFile(viewFiles);
+}
+
+function findViewFiles(project, viewName) {
+    const { namespace, relativePath } = splitName(viewName);
+    const viewFolders = findViewFolders(project, namespace);
+
+    return viewFolders.map((folder) => path.join(folder, `${relativePath}.blade.php`));
 }
 
 function findBladeComponentTargets(projectFolder, componentName) {
@@ -687,6 +692,7 @@ module.exports = {
     findProjectFolder,
     findRouteFiles,
     findTargets,
+    findViewFiles,
     findViewFolders,
     findViewFoldersOfBladeComponents,
     findViewFoldersOfLivewire,

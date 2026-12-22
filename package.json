@@ -1,7 +1,7 @@
 {
     "name": "laraplugs",
     "displayName": "LaraPlugs",
-    "description": "Opens the views, Livewire components, Blade components, configs, routes and env keys of a Laravel or LaraPlugs project from their names, and suggests those names while typing.",
+    "description": "Opens the views, Livewire components, Blade components, configs, routes and env keys of a Laravel or LaraPlugs project from their names, suggests those names while typing, and goes from a Livewire class to its view and back.",
     "version": "0.0.1",
     "publisher": "laraplugs",
     "engines": {
@@ -15,6 +15,22 @@
         "onLanguage:php",
         "onLanguage:blade"
     ],
+    "contributes": {
+        "commands": [
+            {
+                "command": "laraplugs.goToClassOrViewOfLivewireComponent",
+                "title": "Go to the Class or View of the Livewire Component",
+                "category": "LaraPlugs"
+            }
+        ],
+        "keybindings": [
+            {
+                "command": "laraplugs.goToClassOrViewOfLivewireComponent",
+                "key": "alt+o",
+                "when": "editorTextFocus && resourceLangId =~ /^(php|blade)$/"
+            }
+        ]
+    },
     "scripts": {
         "test": "node --test"
     }

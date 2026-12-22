@@ -2,6 +2,7 @@
 
 const vscode = require("vscode");
 const finder = require("./finder");
+const livewire = require("./livewire");
 const suggester = require("./suggester");
 
 const DOCUMENTS = [
@@ -11,6 +12,12 @@ const DOCUMENTS = [
 ];
 
 const CHARACTERS_THAT_ASK_FOR_SUGGESTIONS = ['"', "'", ":", "-", "."];
+
+const COMMAND_THAT_GOES_TO_CLASS_OR_VIEW = "laraplugs.goToClassOrViewOfLivewireComponent";
+
+const COMMAND_THAT_GOES_TO_LOCATIONS = "editor.action.goToLocations";
+
+const MESSAGE_WHEN_THERE_IS_NO_CLASS_OR_VIEW = "This file has no Livewire class or view to go to.";
 
 const ICONS_BY_KIND = {
     "view": vscode.CompletionItemKind.File,
@@ -93,6 +100,34 @@ function provideCompletionItems(document, position) {
     });
 }
 
+async function goToClassOrViewOfLivewireComponent() {
+    const editor = vscode.window.activeTextEditor;
+
+    if (editor === undefined || editor.document.uri.scheme !== "file") {
+        return;
+    }
+
+    const filePath = editor.document.uri.fsPath;
+    const projectFolder = finder.findProjectFolder(filePath);
+    const otherFiles = projectFolder === null ? [] : livewire.findOtherFilesOf(projectFolder, filePath);
+    const startOfTheFile = new vscode.Position(0, 0);
+
+    const locations = otherFiles.map((otherFile) => {
+        const uri = vscode.Uri.file(otherFile);
+
+        return new vscode.Location(uri, startOfTheFile);
+    });
+
+    await vscode.commands.executeCommand(
+        COMMAND_THAT_GOES_TO_LOCATIONS,
+        editor.document.uri,
+        editor.selection.active,
+        locations,
+        "peek",
+        MESSAGE_WHEN_THERE_IS_NO_CLASS_OR_VIEW,
+    );
+}
+
 function activate(context) {
     const definitionProvider = { provideDefinition };
     const completionProvider = { provideCompletionItems };
@@ -104,7 +139,12 @@ function activate(context) {
         ...CHARACTERS_THAT_ASK_FOR_SUGGESTIONS,
     );
 
-    context.subscriptions.push(definitions, completions);
+    const commandThatGoesToClassOrView = vscode.commands.registerCommand(
+        COMMAND_THAT_GOES_TO_CLASS_OR_VIEW,
+        goToClassOrViewOfLivewireComponent,
+    );
+
+    context.subscriptions.push(definitions, completions, commandThatGoesToClassOrView);
 }
 
 function deactivate() {}

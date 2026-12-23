@@ -3,7 +3,7 @@
     "displayName": "LaraPlugs",
     "description": "Opens the views, Livewire components, Blade components, configs, routes and env keys of a Laravel or LaraPlugs project from their names, tells on hover which file a name opens, warns under a view, Livewire component or Blade component that no file stands behind and offers to create the missing view, suggests those names while typing, goes from a Livewire class to its view and back and between the files of one use case of a LaraPlugs module, and runs an Artisan command, the tests of the open file and Mago on the open file. Brings Laravel Blade Snippets for the colours of Blade, Laravel Blade formatter and PHP Intelephense with it.",
     "version": "0.0.1",
-    "publisher": "laraplugs",
+    "publisher": "Laraplugs",
     "license": "MIT",
     "repository": {
         "type": "git",

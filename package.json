@@ -5,6 +5,10 @@
     "version": "0.0.1",
     "publisher": "laraplugs",
     "license": "MIT",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/masamahgroup/laraplugs-vscode.git"
+    },
     "icon": "logo.png",
     "engines": {
         "vscode": "^1.90.0"

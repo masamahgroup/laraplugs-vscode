@@ -29,6 +29,12 @@ Hold Ctrl (Cmd on a Mac) and click a name, or put the cursor on it and press F12
 | Alt+O | The view of a Livewire class, or the class of a view |
 | Alt+U | Another file of the same use case in a LaraPlugs module: service, interface, facade, DTO, action or test |
 
+## Import a class
+
+Put the cursor on the name of a class and press Alt+I, or right-click it and choose **Import Class**. The `use` line goes to its place in the alphabet, among the ones already there. When several classes have that name, you choose one from a list.
+
+It finds the classes of your project, of its packages and of PHP itself. The project needs its `vendor` folder for this, so run `composer install` first.
+
 ## Commands
 
 Press Ctrl+Shift+P and type `LaraPlugs`.

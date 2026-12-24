@@ -7,6 +7,7 @@ const vscode = require("vscode");
 const commands = require("./commands");
 const finder = require("./finder");
 const hover = require("./hover");
+const importer = require("./importer");
 const livewire = require("./livewire");
 const suggester = require("./suggester");
 const useCase = require("./use-case");
@@ -31,6 +32,8 @@ const COMMAND_THAT_RUNS_THE_TESTS_OF_THIS_FILE = "laraplugs.runTheTestsOfThisFil
 
 const COMMAND_THAT_RUNS_MAGO_ON_THIS_FILE = "laraplugs.runMagoOnThisFile";
 
+const COMMAND_THAT_IMPORTS_A_CLASS = "laraplugs.importClass";
+
 const COMMAND_THAT_GOES_TO_LOCATIONS = "editor.action.goToLocations";
 
 const COMMAND_THAT_OPENS_A_FILE = "vscode.open";
@@ -40,6 +43,10 @@ const MESSAGE_WHEN_THERE_IS_NO_CLASS_OR_VIEW = "This file has no Livewire class 
 const MESSAGE_WHEN_THERE_IS_NO_OTHER_FILE_OF_THE_USE_CASE = "This file has no other file of a use case to go to.";
 
 const QUESTION_OF_THE_USE_CASE = "Go to which file of the use case?";
+
+const MESSAGE_WHEN_THERE_IS_NO_CLASS_TO_IMPORT = "Put the cursor on the name of a class to import it.";
+
+const MESSAGE_WHEN_THERE_IS_NO_LINE_OF_PHP = "This file has no <?php line to put the use line below.";
 
 const COMMAND_THAT_LISTS_ARTISAN = "php artisan list --format=json";
 
@@ -271,6 +278,89 @@ async function goToAnotherFileOfTheUseCase() {
     const uri = vscode.Uri.file(chosen.filePath);
 
     await vscode.window.showTextDocument(uri);
+}
+
+async function importClass() {
+    const editor = findEditorOfAFile();
+
+    if (editor === null) {
+        return;
+    }
+
+    const document = editor.document;
+    const projectFolder = finder.findProjectFolder(document.uri.fsPath);
+
+    if (projectFolder === null) {
+        await goToLocations(editor, [], MESSAGE_WHEN_THERE_IS_NO_PROJECT);
+
+        return;
+    }
+
+    const position = editor.selection.active;
+    const lineText = document.lineAt(position.line).text;
+    const className = importer.findClassNameAt(lineText, position.character);
+
+    if (className === null) {
+        await goToLocations(editor, [], MESSAGE_WHEN_THERE_IS_NO_CLASS_TO_IMPORT);
+
+        return;
+    }
+
+    const source = document.getText();
+    const importedClass = importer.findImportedClass(source, className);
+
+    if (importedClass !== null) {
+        await goToLocations(editor, [], `${className} is already imported: ${importedClass}`);
+
+        return;
+    }
+
+    const foundClasses = importer.findClassesNamed(projectFolder, className);
+
+    if (foundClasses.length === 0) {
+        await goToLocations(editor, [], `No class with the name ${className} was found.`);
+
+        return;
+    }
+
+    const classesToImport = importer.findClassesThatNeedAUseLine(source, className, foundClasses);
+
+    if (classesToImport.length === 0) {
+        await goToLocations(editor, [], `${className} works in this file without a use line.`);
+
+        return;
+    }
+
+    const chosenClass = await askWhichClass(className, classesToImport);
+
+    if (chosenClass === undefined) {
+        return;
+    }
+
+    const sourceNow = document.getText();
+    const useLine = importer.makeUseLine(sourceNow, chosenClass.label);
+
+    if (useLine === null) {
+        await goToLocations(editor, [], MESSAGE_WHEN_THERE_IS_NO_LINE_OF_PHP);
+
+        return;
+    }
+
+    const placeOfTheUseLine = new vscode.Position(useLine.line, 0);
+
+    await editor.edit((change) => change.insert(placeOfTheUseLine, useLine.text));
+}
+
+function askWhichClass(className, classesToImport) {
+    const choices = classesToImport.map((foundClass) => ({
+        label: foundClass.name,
+        description: foundClass.place,
+    }));
+
+    const isTheOnlyChoice = choices.length === 1;
+    const question = { placeHolder: `Import which ${className}?`, matchOnDescription: true };
+
+    return isTheOnlyChoice ? choices[0] : vscode.window.showQuickPick(choices, question);
 }
 
 function makeCommandThatNeedsAFolder(command) {
@@ -610,6 +700,8 @@ function activate(context) {
         goToAnotherFileOfTheUseCase,
     );
 
+    const commandThatImportsAClass = vscode.commands.registerCommand(COMMAND_THAT_IMPORTS_A_CLASS, importClass);
+
     const runAnArtisanCommandInAFolder = makeCommandThatNeedsAFolder(runAnArtisanCommand);
     const runTheTestsOfThisFileInAFolder = makeCommandThatNeedsAFolder(runTheTestsOfThisFile);
     const runMagoOnThisFileInAFolder = makeCommandThatNeedsAFolder(runMagoOnThisFile);
@@ -638,6 +730,7 @@ function activate(context) {
         completions,
         commandThatGoesToClassOrView,
         commandThatGoesToAnotherFileOfTheUseCase,
+        commandThatImportsAClass,
         commandThatRunsAnArtisanCommand,
         commandThatRunsTheTestsOfThisFile,
         commandThatRunsMagoOnThisFile,

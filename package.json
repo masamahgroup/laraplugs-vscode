@@ -39,6 +39,11 @@
                 "category": "LaraPlugs"
             },
             {
+                "command": "laraplugs.importClass",
+                "title": "Import Class",
+                "category": "LaraPlugs"
+            },
+            {
                 "command": "laraplugs.runAnArtisanCommand",
                 "title": "Run an Artisan Command",
                 "category": "LaraPlugs"
@@ -64,8 +69,22 @@
                 "command": "laraplugs.goToAnotherFileOfTheUseCase",
                 "key": "alt+u",
                 "when": "editorTextFocus && resourceLangId == php"
+            },
+            {
+                "command": "laraplugs.importClass",
+                "key": "alt+i",
+                "when": "editorTextFocus && resourceLangId == php"
             }
-        ]
+        ],
+        "menus": {
+            "editor/context": [
+                {
+                    "command": "laraplugs.importClass",
+                    "group": "1_modification",
+                    "when": "resourceLangId == php"
+                }
+            ]
+        }
     },
     "scripts": {
         "test": "node --test"
